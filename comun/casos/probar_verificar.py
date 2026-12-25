@@ -182,6 +182,12 @@ class OtrosArchivos(unittest.TestCase):
         self.assertEqual(self.revisar("ventana", "ejemplo", ejemplo, None), [])
         self.falla("hora", "ventana", "ejemplo", ejemplo | {"hora": None}, None)
 
+    def test_red(self):
+        self.assertEqual(self.revisar("red", "host", "raspberry:8140", 200), [])
+        self.assertEqual(self.revisar("red", "host", "sitio-ajeno.example", 403), [])
+        self.falla("no se le contesta", "red", "host", "100.64.0.1.sitio-ajeno.example", 200)
+        self.falla("no se le contesta", "red", "host", "100.64.0.1", 403)
+
     def test_seccion_y_llaves(self):
         self.falla("sección desconocida", "textos", "peso", 1, "1 kg")
         self.assertTrue(revisar_archivo({"kb": [{"entrada": 1}]}, "textos"))

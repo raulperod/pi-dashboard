@@ -185,12 +185,21 @@ priv fn quitar(mut nombre: str, sufijo: str) -> bool {
     true
 }
 
-/// A qué proyecto pertenece un nombre; vacío si va en el sistema.
+/// A qué proyecto pertenece un nombre; vacío si va en el sistema. El nombre puede salir de la
+/// etiqueta de una imagen ajena, y el id se guarda en un renglón de entidades.txt.
 fn Configuracion.proyecto(c: Configuracion, nombre: str) -> str {
-    let id = c.familia(nombre)
+    let id = c.familia(sin_control(nombre))
     if c.juntar is .Some(m) && m.get_view_str(id) is .Some(otro) { id = otro.to_owned() }
+    if id == pd_formato.PI { id = "pi" } // el otro es el total del equipo
     if c.ocultar is .Some(v) && v.contains(id) { return "" }
     id
+}
+
+/// Cambia los saltos de línea y los demás caracteres de control por guiones.
+priv fn sin_control(t: str) -> str {
+    let r = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(t) { r.push_byte(if b < 0x20 || b == 0x7F { '-' } else { b }) }
+    r.into_str_lossy()
 }
 
 /// Una de las piezas de un proyecto, con lo que hace falta para sumarla.

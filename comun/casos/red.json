@@ -1,0 +1,89 @@
+{
+  "host": [
+    {
+      "nombre": "100.64.0.1:8140",
+      "entrada": "100.64.0.1:8140",
+      "esperado": 200
+    },
+    {
+      "nombre": "100.64.0.1",
+      "entrada": "100.64.0.1",
+      "esperado": 200
+    },
+    {
+      "nombre": "[fd7a:115c:a1e0::1]:8140",
+      "entrada": "[fd7a:115c:a1e0::1]:8140",
+      "esperado": 200
+    },
+    {
+      "nombre": "raspberry:8140",
+      "entrada": "raspberry:8140",
+      "esperado": 200
+    },
+    {
+      "nombre": "raspberry",
+      "entrada": "raspberry",
+      "esperado": 200
+    },
+    {
+      "nombre": "raspberry.",
+      "entrada": "raspberry.",
+      "esperado": 200
+    },
+    {
+      "nombre": "localhost:8140",
+      "entrada": "localhost:8140",
+      "esperado": 200
+    },
+    {
+      "nombre": "raspberry.red-ejemplo.ts.net:8140",
+      "entrada": "raspberry.red-ejemplo.ts.net:8140",
+      "esperado": 200
+    },
+    {
+      "nombre": "RASPBERRY.RED-EJEMPLO.TS.NET",
+      "entrada": "RASPBERRY.RED-EJEMPLO.TS.NET",
+      "esperado": 200
+    },
+    {
+      "nombre": "raspberry.red-ejemplo.ts.net.",
+      "entrada": "raspberry.red-ejemplo.ts.net.",
+      "esperado": 200
+    },
+    {
+      "nombre": "sitio-ajeno.example:8140",
+      "entrada": "sitio-ajeno.example:8140",
+      "esperado": 403
+    },
+    {
+      "nombre": "sitio-ajeno.example",
+      "entrada": "sitio-ajeno.example",
+      "esperado": 403
+    },
+    {
+      "nombre": "sitio-ajeno.example.",
+      "entrada": "sitio-ajeno.example.",
+      "esperado": 403
+    },
+    {
+      "nombre": "100.64.0.1.sitio-ajeno.example:8140",
+      "entrada": "100.64.0.1.sitio-ajeno.example:8140",
+      "esperado": 403
+    },
+    {
+      "nombre": "raspberry.ts.net.sitio-ajeno.example",
+      "entrada": "raspberry.ts.net.sitio-ajeno.example",
+      "esperado": 403
+    },
+    {
+      "nombre": "sitio-ajenots.net",
+      "entrada": "sitio-ajenots.net",
+      "esperado": 403
+    },
+    {
+      "nombre": "raspberry.local:8140",
+      "entrada": "raspberry.local:8140",
+      "esperado": 403
+    }
+  ]
+}

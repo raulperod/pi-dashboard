@@ -1,0 +1,146 @@
+{
+  "descripcion": "El grupo de un contenedor sale de una etiqueta que puede venir en una imagen ajena. Un salto de línea no debe llegar a entidades.txt, ni un proyecto confundirse con «_pi», el total de la Pi.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": {
+        "contenedores": [
+          {
+            "id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "nombre": "sitio-pruebas-base-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": "healthy",
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "2222222222222222222222222222222222222222222222222222222222222222",
+            "nombre": "sitio-pruebas-web-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "3333333333333333333333333333333333333333333333333333333333333333",
+            "nombre": "ajeno-1",
+            "grupo": "tienda\nvieja",
+            "estado": "exited",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "4444444444444444444444444444444444444444444444444444444444444444",
+            "nombre": "ajeno-2",
+            "grupo": "_pi",
+            "estado": "exited",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "5555555555555555555555555555555555555555555555555555555555555555",
+            "nombre": "ajeno-3",
+            "grupo": "_pi-copia",
+            "estado": "exited",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "6666666666666666666666666666666666666666666666666666666666666666",
+            "nombre": "ajeno-4",
+            "grupo": "\t",
+            "estado": "exited",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          }
+        ]
+      }
+    }
+  },
+  "esperado": {
+    "proyectos": [
+      {
+        "id": "--",
+        "nombre": "--",
+        "orden": 2,
+        "estado": "apagado",
+        "partes": [
+          {
+            "nombre": "ajeno-4",
+            "tipo": "docker",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      },
+      {
+        "id": "media-player",
+        "orden": 3
+      },
+      {
+        "id": "pi",
+        "nombre": "pi",
+        "orden": 4,
+        "estado": "apagado",
+        "partes": [
+          {
+            "nombre": "ajeno-2",
+            "tipo": "docker",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "ajeno-3",
+            "tipo": "docker",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      },
+      {
+        "id": "revistas-hd",
+        "orden": 1
+      },
+      {
+        "id": "sitio-pruebas",
+        "orden": 5
+      },
+      {
+        "id": "tienda-vieja",
+        "nombre": "tienda-vieja",
+        "orden": 6,
+        "estado": "apagado",
+        "partes": [
+          {
+            "nombre": "ajeno-1",
+            "tipo": "docker",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      }
+    ]
+  }
+}

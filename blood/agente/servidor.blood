@@ -20,7 +20,8 @@ pub fn Central.nueva(move l: Lector) -> Central {
 }
 
 /// Contesta las rutas del contrato. No usa el enrutador de `http`, que acepta HEAD.
-pub fn Central.contestar(mut c: Central, metodo: http.Method, ruta: str, consulta: str, ms: i64, hora: i64) -> http.Response needs { Fuente, std.sys.Fs } {
+pub fn Central.contestar(mut c: Central, metodo: http.Method, host: str, ruta: str, consulta: str, ms: i64, hora: i64) -> http.Response needs { Fuente, std.sys.Fs } {
+    if !nombre_propio(host) { return texto_plano(403, "solo se contesta por la IP de la Pi o por su nombre") }
     if ruta != "/v1/estado" && ruta != "/v1/procesos" && ruta != "/v1/historial" && ruta != "/v1/salud" { return texto_plano(404, "no existe") }
     if !(metodo is .Get) { return texto_plano(405, "solo se acepta GET").with_header("Allow", "GET") }
     if ruta == "/v1/salud" { return texto_plano(200, "ok") }
@@ -29,6 +30,16 @@ pub fn Central.contestar(mut c: Central, metodo: http.Method, ruta: str, consult
     }
     if ruta == "/v1/procesos" { return json_listo(std.json.encode(c.procesos.pedir(c.l.duenos, ms, hora))) }
     c.historial(consulta)
+}
+
+/// Si al agente lo llamaron por una IP, un nombre corto o uno de Tailscale. Una página web puede
+/// apuntar su propio dominio a la Pi para que el navegador la deje leer los datos; por ese
+/// nombre no se contesta.
+priv fn nombre_propio(host: str) -> bool {
+    if host.starts_with("[") { return true } // una IPv6
+    let nombre = std.text.ascii_lower_str(host.split(":")[0])
+    if nombre.ends_with(".") { nombre = nombre[0..nombre.len() - 1].clone() }
+    (try std.sys.Ipv4Addr.parse(nombre)).is_ok() || !nombre.contains(".") || nombre.ends_with(".ts.net")
 }
 
 priv fn Central.historial(c: Central, consulta: str) -> http.Response needs { std.sys.Fs } {

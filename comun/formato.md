@@ -9,6 +9,8 @@ Dos reglas valen en todo:
 
 ## 1. Rutas
 
+Lo primero que se revisa es el `Host`. Sin el puerto ni el punto final, y sin distinguir mayúsculas, debe ser una IP, un nombre sin puntos o uno que termine en `.ts.net`, los de Tailscale. Con cualquier otro se responde 403. Así, una página web que apunte su dominio a la Pi no puede leer los datos desde el navegador de alguien que sí está en la red.
+
 Solo se acepta `GET`. Una ruta que no está aquí responde 404 con cualquier método; una que sí está, con otro método, responde 405.
 
 | Ruta | Respuesta |
@@ -156,10 +158,10 @@ El consumo de un servicio se lee en `/sys/fs/cgroup` más su `ControlGroup`.
 
 ### A qué proyecto pertenece una parte
 
-1. Se toma el nombre del servicio sin `.service`, o el `grupo` del contenedor. Si no tiene grupo, su nombre.
+1. Se toma el nombre del servicio sin `.service`, o el `grupo` del contenedor. Si no tiene grupo, su nombre. Cada carácter de control (`U+0000` a `U+001F` y `U+007F`) se cambia por un guion: el `grupo` sale de una etiqueta que puede traer cualquier cosa, y un salto de línea echaría a perder `entidades.txt`.
 2. `docker.service`, todo servicio que empiece con `pi-dashboard` y todo contenedor sin grupo ni política de reinicio van en `sistema`. Ese contenedor es de paso, como los que crea un respaldo con `docker run`: si fuera un proyecto, cada uno dejaría una fila apagada durante 30 días.
 3. Se quitan los sufijos conocidos mientras los haya, sin dejar el nombre vacío: `-tunel`, `-caddy`, `-https`, `-respaldo`, `-restauracion`, `-copia`, `-v2` y los que agregue la configuración. Lo que queda es el `id`.
-4. Se aplica `juntar` una sola vez y después `ocultar`. Las partes de un proyecto oculto van en `sistema`.
+4. Se aplica `juntar` una sola vez. Si el `id` queda en `_pi`, que es el total de la Pi, se cambia por `pi`. Después se aplica `ocultar`. Las partes de un proyecto oculto van en `sistema`.
 5. `nombre` es el de la configuración, o el `id` si no hay.
 
 ### Estado de una parte

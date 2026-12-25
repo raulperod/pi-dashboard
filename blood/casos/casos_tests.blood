@@ -5,7 +5,7 @@ fn j(t: str) -> std.json.Value { std.json.decode<std.json.Value>(t) ?? .Null }
 test "se leen todos los casos de estado" {
     provide { std.sys.Host } {
         let nombres = de_estado()?
-        assert nombres.len() == 45
+        assert nombres.len() == 46
         for n in nombres { assert estado(n)?.lecturas.len() > 0 }
         let normal = estado("normal")?
         assert normal.lecturas.len() == 2

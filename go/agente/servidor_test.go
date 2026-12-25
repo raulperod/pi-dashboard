@@ -14,8 +14,14 @@ import (
 
 func pedir(t *testing.T, s http.Handler, metodo, ruta string) (codigo int, tipo, cuerpo string) {
 	t.Helper()
+	return pedirA(t, s, "pi:8140", metodo, ruta)
+}
+
+func pedirA(t *testing.T, s http.Handler, host, metodo, ruta string) (codigo int, tipo, cuerpo string) {
+	t.Helper()
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(metodo, "http://pi:8140/", nil)
+	r.Host = host
 	camino, consulta, _ := strings.Cut(ruta, "?")
 	r.URL.Path, r.URL.RawQuery = camino, consulta
 	s.ServeHTTP(w, r)
@@ -55,6 +61,31 @@ func TestRutas(t *testing.T) {
 	}
 	if _, _, cuerpo := pedir(t, s, "GET", "/v1/estado"); cuerpo != `{"v":1}` {
 		t.Errorf("estado dice %q", cuerpo)
+	}
+}
+
+// Una página web puede apuntar su propio dominio a la Pi. A ese nombre no se le contesta.
+func TestHost(t *testing.T) {
+	pruebas, err := casos.Seccion("red", "host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := servidorDePrueba([]byte(`{"v":1}`))
+	for _, c := range pruebas {
+		var host string
+		var debe int
+		json.Unmarshal(c.Entrada, &host)
+		json.Unmarshal(c.Esperado, &debe)
+		if codigo, _, _ := pedirA(t, s, host, "GET", "/v1/salud"); codigo != debe {
+			t.Errorf("a %q contesta %d y debe ser %d", host, codigo, debe)
+		}
+	}
+	for _, ruta := range []string{"/v1/estado", "/v1/procesos", "/v1/historial?entidad=_pi&desde=1&hasta=60", "/v1/nada"} {
+		for _, metodo := range []string{"GET", "POST"} {
+			if codigo, _, cuerpo := pedirA(t, s, "sitio-ajeno.example:8140", metodo, ruta); codigo != 403 || strings.Contains(cuerpo, "{") {
+				t.Errorf("%s %s contesta %d: %s", metodo, ruta, codigo, cuerpo)
+			}
+		}
 	}
 }
 

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -65,6 +67,8 @@ func NuevoServidor(estado func() []byte, p *Procesos, h *historial.Historial) ht
 		w.Header().Set("Cache-Control", "no-store")
 		ruta, hay := rutas[r.URL.Path]
 		switch {
+		case !nombrePropio(r.Host):
+			http.Error(w, "solo se contesta por la IP de la Pi o por su nombre", http.StatusForbidden)
 		case !hay:
 			http.Error(w, "no existe", http.StatusNotFound)
 		case r.Method != http.MethodGet:
@@ -74,6 +78,19 @@ func NuevoServidor(estado func() []byte, p *Procesos, h *historial.Historial) ht
 			ruta(w, r)
 		}
 	})
+}
+
+// nombrePropio dice si al agente lo llamaron por una IP, un nombre corto o uno de Tailscale.
+// Una página web puede apuntar su propio dominio a la Pi para que el navegador la deje leer
+// los datos; por ese nombre no se contesta.
+func nombrePropio(host string) bool {
+	if strings.HasPrefix(host, "[") {
+		return true // una IPv6
+	}
+	nombre, _, _ := strings.Cut(host, ":")
+	nombre = strings.ToLower(strings.TrimSuffix(nombre, "."))
+	_, err := netip.ParseAddr(nombre)
+	return err == nil || !strings.Contains(nombre, ".") || strings.HasSuffix(nombre, ".ts.net")
 }
 
 func mandarJSON(w http.ResponseWriter, v any) {

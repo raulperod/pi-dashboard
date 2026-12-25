@@ -207,11 +207,20 @@ func (c configuracion) familia(nombre string) string {
 	return nombre
 }
 
-// proyecto dice a cuál pertenece un nombre; vacío si va en el sistema.
+// proyecto dice a cuál pertenece un nombre; vacío si va en el sistema. El nombre puede salir
+// de la etiqueta de una imagen ajena, y el id se guarda en un renglón de entidades.txt.
 func (c configuracion) proyecto(nombre string) string {
-	id := c.familia(nombre)
+	id := c.familia(strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return '-'
+		}
+		return r
+	}, nombre))
 	if otro, hay := c.Juntar[id]; hay {
 		id = otro
+	}
+	if id == formato.Pi {
+		id = "pi" // el otro es el total del equipo
 	}
 	if slices.Contains(c.Ocultar, id) {
 		return ""

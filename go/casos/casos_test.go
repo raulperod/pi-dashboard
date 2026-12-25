@@ -25,7 +25,7 @@ func TestEstado(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(todos) != 45 {
+	if len(todos) != 46 {
 		t.Errorf("hay %d casos", len(todos))
 	}
 

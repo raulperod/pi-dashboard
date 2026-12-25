@@ -14,9 +14,10 @@ layer Rutas(c: view Shared<Mutex<Central>>): http.App needs { Fuente, std.sys.Fs
         let ruta = std.text.from_utf8_lossy(req.path())
         let consulta = std.text.from_utf8_lossy(req.query())
         let metodo = req.method()
+        let host = req.header("Host") ?? ""
         let ms = ms_ahora()
         let hora = hora_ahora()
-        c.with_mutex { mut c => c.contestar(metodo, ruta, consulta, ms, hora) }
+        c.with_mutex { mut c => c.contestar(metodo, host, ruta, consulta, ms, hora) }
     }
 }
 

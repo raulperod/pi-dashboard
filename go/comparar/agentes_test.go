@@ -65,10 +65,15 @@ func arrancar(t *testing.T, nombre, programa, datos, comandos string) *agente {
 func (a *agente) pedir(metodo, ruta string) (int, string) { return a.mandar(metodo, ruta, "") }
 
 func (a *agente) mandar(metodo, ruta, cuerpo string) (int, string) {
+	return a.mandarA(a.direccion, metodo, ruta, cuerpo)
+}
+
+func (a *agente) mandarA(host, metodo, ruta, cuerpo string) (int, string) {
 	r, err := http.NewRequest(metodo, "http://"+a.direccion+ruta, strings.NewReader(cuerpo))
 	if err != nil {
 		return 0, err.Error()
 	}
+	r.Host = host
 	r.Close = true // cada petición, en su propia conexión
 	w, err := (&http.Client{Timeout: 15 * time.Second}).Do(r)
 	if err != nil {
@@ -210,6 +215,11 @@ func TestRutas(t *testing.T) {
 			}
 			if codigo != 200 && strings.Contains(cuerpo, a.datos) {
 				t.Errorf("%s enseña rutas: %s", c.ruta, cuerpo)
+			}
+		}
+		for host, debe := range map[string]int{"sitio-ajeno.example:8140": 403, "raspberry:8140": 200, "raspberry.red-ejemplo.ts.net": 200} {
+			if codigo, _ := a.mandarA(host, "GET", "/v1/estado", ""); codigo != debe {
+				t.Errorf("a %s: %d, debe ser %d", host, codigo, debe)
 			}
 		}
 		// Un cuerpo no cambia la respuesta.

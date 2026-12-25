@@ -54,5 +54,6 @@ Cada archivo es un objeto con secciones. Una sección es una lista de `{ "nombre
 | `ventana.json` | `casos` | Una secuencia de respuestas → lo que se ve después de cada una, y cuántos segundos espera para volver a pedir |
 | | `avisos` | Datos de `/v1/estado` → los avisos de la pantalla principal, sin el icono |
 | | `ejemplo` | Una respuesta completa de `/v1/estado`, inventada, con la que las dos ventanas prueban sus pantallas |
+| `red.json` | `host` | El `Host` de una petición → el código que contesta `/v1/salud` |
 
 En `ventana.json`, `bien` es una respuesta correcta con esos datos y `falla` es cualquiera de las del contrato. `cpu` es el texto que se ve, o `null` si no se muestra ningún número.

@@ -215,9 +215,12 @@ sudo bash desinstalar.sh go --borrar-historial
 - **No tiene contraseña.** El agente solo escucha en la dirección de Tailscale: no contesta en la red
   local ni en internet. Quien pueda llegar a ese puerto en tu red de Tailscale puede ver los datos, así
   que limítalo con sus reglas de acceso.
+- **No le contesta a páginas web.** Solo responde si lo llaman por su IP, por un nombre corto como
+  `raspberry` o por uno de Tailscale (`.ts.net`). Con un dominio propio contesta 403.
 - **Solo acepta lecturas.** No hay ninguna ruta que cambie algo.
-- **No manda datos delicados.** Nunca incluye argumentos de procesos, variables de entorno ni rutas.
-  Sí manda los nombres de tus servicios, contenedores y procesos.
+- **No manda datos delicados.** Nunca incluye argumentos de procesos, variables de entorno ni rutas de
+  tus archivos. Sí manda los nombres de tus servicios, contenedores y procesos, y dónde está montado
+  cada disco.
 - **Corre encerrado.** El servicio usa un usuario sin privilegios, con 64 MB de RAM y 20 % de un núcleo
   como máximo, y solo puede escribir en su historial.
 

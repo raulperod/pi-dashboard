@@ -15,10 +15,12 @@ priv fn cuerpo(r: http.Response) -> str {
     }
 }
 
-priv fn llamar(mut c: Central, metodo: http.Method, ruta: str) -> http.Response needs { std.sys.Fs } {
+priv fn llamar(mut c: Central, metodo: http.Method, ruta: str) -> http.Response needs { std.sys.Fs } { llamar_a(mut c, "pi:8141", metodo, ruta) }
+
+priv fn llamar_a(mut c: Central, host: str, metodo: http.Method, ruta: str) -> http.Response needs { std.sys.Fs } {
     let partes = std.text.splitn(ruta, "?", 2)
     let x = con_archivos(Map.new())
-    provide { Fuente.Caso(x) } { c.contestar(metodo, partes[0], if partes.len() > 1 { partes[1].clone() } else { "" }, 1000, HORA) }
+    provide { Fuente.Caso(x) } { c.contestar(metodo, host, partes[0], if partes.len() > 1 { partes[1].clone() } else { "" }, 1000, HORA) }
 }
 
 test "cada ruta contesta lo suyo" {
@@ -50,6 +52,24 @@ test "una ruta que no existe da 404 y otro método, 405" {
                 let r = llamar(mut c, m, ruta)
                 std.r#test.assert_eq(ruta, r.status.to_u64(), 405u64)
                 std.r#test.assert_eq(ruta, r.header("Allow") ?? "", "GET")
+            }
+        }
+    }
+}
+
+// Una página web puede apuntar su propio dominio a la Pi. A ese nombre no se le contesta.
+test "solo contesta por un nombre propio" {
+    provide { std.sys.Host } {
+        let c = central(.Some("{\"v\":1}"))
+        for p in pd_casos.seccion("red", "host")? {
+            let host = pd_casos.convertir<str>(p.entrada)?
+            std.r#test.assert_eq(host, llamar_a(mut c, host, .Get, "/v1/salud").status.to_i64(), pd_casos.convertir<i64>(p.esperado)?)
+        }
+        for ruta in ["/v1/estado", "/v1/procesos", "/v1/historial?entidad=_pi&desde=1&hasta=60", "/v1/nada"] {
+            for m in [http.Method.Get, .Post] {
+                let r = llamar_a(mut c, "sitio-ajeno.example:8141", m, ruta)
+                std.r#test.assert_eq(ruta, r.status.to_u64(), 403u64)
+                assert !cuerpo(r).contains("{")
             }
         }
     }

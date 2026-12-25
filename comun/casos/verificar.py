@@ -68,6 +68,7 @@ SECCIONES = {
     "capacidad": ("casos",),
     "textos": ("porcentaje", "kb", "temperatura", "velocidad", "encendido", "caben"),
     "ventana": ("casos", "avisos", "ejemplo"),
+    "red": ("host",),
 }
 AVISOS = (
     r"Voltaje bajo: revisa la fuente de la Pi",
@@ -161,6 +162,8 @@ def revisar_partes(partes, donde, errores):
 
 def revisar_proyecto(p, errores):
     donde = f"proyecto {p['id']}"
+    if p["id"] == "_pi" or re.search(r"[\x00-\x1f\x7f]", p["id"]):
+        errores.append(f"{donde!r}: id que no se puede guardar")
     if p.get("estado", "activo") not in ESTADOS:
         errores.append(f"{donde}: estado desconocido: {p['estado']}")
     if "partes" not in p:
@@ -327,8 +330,14 @@ def revisar_ventana(seccion, entrada, esperado, errores):
             errores.append(f"estado desconocido: {p['estado']}")
 
 
+def revisar_red(_seccion, entrada, esperado, errores):
+    propio = re.fullmatch(r"(\[[0-9a-f:]+\]|\d+(\.\d+){3}|[a-z0-9-]+\.?|([a-z0-9-]+\.)+ts\.net\.?)(:\d+)?", entrada, re.I)
+    if esperado != (200 if propio else 403):
+        errores.append(f"a {entrada} no se le contesta {esperado}")
+
+
 def revisar_archivo(datos, archivo):
-    """Los errores de procesos, historial, capacidad, textos o ventana."""
+    """Los errores de procesos, historial, capacidad, textos, ventana o red."""
     revisor = globals()[f"revisar_{archivo}"]
     salida = []
     for seccion, casos in datos.items():
