@@ -33,26 +33,23 @@ Las dos hacen lo mismo y se pueden comparar.
 Son tres piezas. En la Pi corren un **inventario** y un **agente**; en la PC, la **ventana**.
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph pi["Raspberry Pi 5"]
-        docker["Docker y systemd<br/>del usuario"]
+        docker["Docker y servicios<br/>del usuario"]
+        kernel["/proc, /sys, cgroups<br/>y systemd"]
         inventario["Inventario<br/>(bash)"]
-        kernel["/proc, /sys<br/>y cgroups"]
-        systemd["systemd<br/>del sistema"]
         agente["Agente<br/>(Go o Blood)"]
-        historial[("Historial<br/>30 días")]
+        historial[("Historial<br/>de 30 días")]
     end
-    subgraph pc["PC con Windows"]
+    subgraph pc["PC con Windows 11"]
         ventana["Ventana<br/>(Go o Blood)"]
     end
 
-    docker -- "qué contenedores y<br/>servicios hay" --> inventario
-    inventario -- "inventario.json" --> agente
-    kernel -- "consumo, cada 2 s" --> agente
-    systemd -- "estado, cada 10 s" --> agente
+    docker -->|"qué hay publicado"| inventario
+    inventario -->|"inventario.json"| agente
+    kernel -->|"consumo y estado"| agente
     agente <--> historial
-    ventana -- "GET, cada 2 s<br/>por Tailscale" --> agente
-    agente -- "JSON" --> ventana
+    agente ==>|"JSON cada 2 s, por Tailscale"| ventana
 ```
 
 | Pieza | Qué hace | Con qué permisos |
