@@ -1,4 +1,8 @@
-<p align="center"><img src="docs/img/logo.png" width="120" alt="Logo de Pi Dashboard"></p>
+<p align="center">
+  <img src="docs/img/logo-go.png" width="112" alt="Logo de la versión de Go: una frambuesa con una lista y un pulso, en blanco sobre azul">
+  &nbsp;&nbsp;
+  <img src="docs/img/logo-blood.png" width="112" alt="Logo de la versión de Blood: el mismo dibujo sobre rojo">
+</p>
 
 # Pi Dashboard
 

@@ -36,4 +36,4 @@ Lo que se decidió durante la construcción sin que estuviera en el diseño inic
 
 ## Logo
 
-Lo comparten las dos versiones y está en `comun/icono/`. `hacer.py` lo saca de la imagen original (`original.webp`): conserva el dibujo y rehace el contorno, que venía pixelado. Con menos de 40 pixeles quita la lista y deja solo el pulso, porque se empastaba. `poner.ps1` lo mete en cada programa al compilar.
+Las dos versiones usan el mismo dibujo, en blanco sobre el color de su lenguaje: el azul de go.dev (`#007D9C`) y el rojo de blood-lang.org (`#DC1F3A`). Todo está en `comun/icono/`. `hacer.py` los saca de la imagen original (`original.webp`). Con menos de 40 pixeles quita la lista y deja solo el pulso, porque se empastaba. `poner.ps1` mete en cada programa el suyo al compilar.

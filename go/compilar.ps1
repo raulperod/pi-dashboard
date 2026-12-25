@@ -28,7 +28,7 @@ try {
     }
     if (Test-Path 'cmd\ventana') {
         Invoke-Compilar 'windows' 'amd64' 'salida\PiDashboard-Go.exe' './cmd/ventana' '-H windowsgui -s -w'
-        & '..\comun\icono\poner.ps1' 'salida\PiDashboard-Go.exe'
+        & '..\comun\icono\poner.ps1' 'salida\PiDashboard-Go.exe' 'go'
     }
 } finally {
     foreach ($v in $variables) { [Environment]::SetEnvironmentVariable($v, $antes[$v]) }

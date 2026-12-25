@@ -1,6 +1,6 @@
-﻿# Pone pi-dashboard.ico en un programa de Windows ya compilado y revisa que haya quedado.
+﻿# Pone un icono de esta carpeta en un programa de Windows ya compilado y revisa que haya quedado.
 # Lo usan las dos versiones: ni Go ni Blood 0.0.21 traen cómo hacerlo al compilar.
-param([Parameter(Mandatory)][string]$Programa)
+param([Parameter(Mandatory)][string]$Programa, [Parameter(Mandatory)][ValidateSet('go', 'blood')][string]$Version)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -52,6 +52,6 @@ public static class Icono {
 }
 '@
 $ruta = (Resolve-Path $Programa).ProviderPath
-$n = [Icono]::Poner($ruta, (Join-Path $PSScriptRoot 'pi-dashboard.ico'))
+$n = [Icono]::Poner($ruta, (Join-Path $PSScriptRoot "$Version.ico"))
 if (-not [Icono]::Tiene($ruta)) { throw "El icono no quedó en $ruta" }
 Write-Output "Icono puesto en $(Split-Path $ruta -Leaf): $n medidas"

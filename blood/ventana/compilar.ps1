@@ -11,5 +11,5 @@ try {
     if ($LASTEXITCODE) { throw "blood build terminó con código $LASTEXITCODE" }
     & $objcopy --subsystem=windows salida\PiDashboard-Blood.exe
     if ($LASTEXITCODE) { throw "llvm-objcopy terminó con código $LASTEXITCODE" }
-    & "$PSScriptRoot\..\..\comun\icono\poner.ps1" salida\PiDashboard-Blood.exe
+    & "$PSScriptRoot\..\..\comun\icono\poner.ps1" salida\PiDashboard-Blood.exe blood
 } finally { Pop-Location }
