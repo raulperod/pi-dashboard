@@ -35,15 +35,13 @@ Son tres piezas. En la Pi corren un **inventario** y un **agente**; en la PC, la
 ```mermaid
 flowchart TB
     subgraph pi["Raspberry Pi 5"]
-        docker["Docker y servicios<br/>del usuario"]
-        kernel["/proc, /sys, cgroups<br/>y systemd"]
+        docker["Docker<br/>y servicios"]
+        kernel["/proc, /sys,<br/>cgroups<br/>y systemd"]
         inventario["Inventario<br/>(bash)"]
         agente["Agente<br/>(Go o Blood)"]
         historial[("Historial<br/>de 30 días")]
     end
-    subgraph pc["PC con Windows 11"]
-        ventana["Ventana<br/>(Go o Blood)"]
-    end
+    ventana["Ventana en<br/>Windows"]
 
     docker -->|"qué hay publicado"| inventario
     inventario -->|"inventario.json"| agente
