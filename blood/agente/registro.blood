@@ -1,0 +1,75 @@
+/// El agente de Pi Dashboard: lee la Raspberry Pi y le contesta a la ventana. Las reglas
+/// están en comun/formato.md.
+namespace pd_agente
+
+/// Tamaño de un registro en el disco. El formato está en la sección 7 del contrato.
+pub const TAMANO: u64 = 24
+
+// Los valores que significan «sin dato».
+pub const NADA16: u16 = 0xFFFF
+pub const NADA32: u32 = 0xFFFF_FFFF
+
+/// Un minuto de una entidad. La temperatura va en décimas, la CPU en centésimas y la RAM
+/// en kB.
+@derive(Copy, Eq, Show)
+pub struct Registro {
+    pub minuto: u32
+    pub entidad: u16
+    pub temp: u16
+    pub cpu: u16
+    pub cpu_max: u16
+    pub ram: u32
+    pub ram_max: u32
+    pub lecturas: u16
+}
+
+pub fn Registro.codificar(r: Registro, mut b: std.bytes.Bytes) {
+    b.push_u32_le(r.minuto)
+    b.push_u16_le(r.entidad)
+    b.push_u16_le(r.temp)
+    b.push_u16_le(r.cpu)
+    b.push_u16_le(r.cpu_max)
+    b.push_u32_le(r.ram)
+    b.push_u32_le(r.ram_max)
+    b.push_u16_le(r.lecturas)
+    b.push_u16_le(0)
+}
+
+/// Lee un registro de los primeros 24 bytes.
+pub fn Registro.leer(b: [u8]) -> Registro {
+    Registro { minuto: u32_en(b, 0), entidad: u16_en(b, 4), temp: u16_en(b, 6), cpu: u16_en(b, 8), cpu_max: u16_en(b, 10)
+        ram: u32_en(b, 12), ram_max: u32_en(b, 16), lecturas: u16_en(b, 20) }
+}
+
+priv fn u16_en(b: [u8], i: u64) -> u16 { b[i].to_u16() | (b[i + 1].to_u16() << 8) }
+priv fn u32_en(b: [u8], i: u64) -> u32 { u16_en(b, i).to_u32() | (u16_en(b, i + 2).to_u32() << 16) }
+
+/// Convierte un dato que puede faltar a como se guarda.
+pub fn corto(v: Option<i64>) -> u16 {
+    if v is .Some(x) { std.num.clamp(x, 0, NADA16.to_i64() - 1).to_u16() } else { NADA16 }
+}
+
+pub fn largo(v: Option<i64>) -> u32 {
+    if v is .Some(x) { std.num.clamp(x, 0, NADA32.to_i64() - 1).to_u32() } else { NADA32 }
+}
+
+/// Al revés que `corto` y `largo`.
+pub fn dato16(v: u16) -> Option<i64> { if v == NADA16 { .None } else { .Some(v.to_i64()) } }
+pub fn dato32(v: u32) -> Option<i64> { if v == NADA32 { .None } else { .Some(v.to_i64()) } }
+
+/// Junta valores enteros con su peso y redondea la mitad hacia arriba.
+@derive(Copy)
+pub struct Promedio { pub suma: i64 = 0, pub n: i64 = 0 }
+
+pub fn Promedio.agregar(mut p: Promedio, v: i64, peso: i64) {
+    p.suma += v * peso
+    p.n += peso
+}
+
+pub fn Promedio.valor(p: Promedio) -> Option<i64> {
+    if p.n == 0 { .None } else { .Some((2 * p.suma + p.n) / (2 * p.n)) }
+}
+
+/// El máximo, sin contar los que no tienen dato.
+pub fn mayor16(a: u16, b: u16) -> u16 { if a == NADA16 || (b != NADA16 && b > a) { b } else { a } }
+pub fn mayor32(a: u32, b: u32) -> u32 { if a == NADA32 || (b != NADA32 && b > a) { b } else { a } }

@@ -1,0 +1,500 @@
+{
+  "casos": [
+    {
+      "nombre": "Una Pi con espacio: limita la RAM",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 10.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "revistas-hd",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 2.0,
+            "ram_max_kb": 200000
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": 2400000,
+        "tipico_kb": 200000,
+        "caben": 20,
+        "limita": "ram",
+        "dias_medidos": 6
+      }
+    },
+    {
+      "nombre": "Limita la CPU",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 60.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "revistas-hd",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 2.0,
+            "ram_max_kb": 200000
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": 2400000,
+        "tipico_kb": 200000,
+        "caben": 5,
+        "limita": "cpu",
+        "dias_medidos": 6
+      }
+    },
+    {
+      "nombre": "Empate: se dice RAM",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 30.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "revistas-hd",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 2.0,
+            "ram_max_kb": 200000
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": 2400000,
+        "tipico_kb": 200000,
+        "caben": 20,
+        "limita": "ram",
+        "dias_medidos": 6
+      }
+    },
+    {
+      "nombre": "El típico de CPU es 0: limita la RAM",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 10.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "revistas-hd",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 0,
+            "ram_max_kb": 200000
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": 2400000,
+        "tipico_kb": 200000,
+        "caben": 20,
+        "limita": "ram",
+        "dias_medidos": 6
+      }
+    },
+    {
+      "nombre": "Un respaldo corto no domina la CPU",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29958114,
+            "minutos": 9500,
+            "cpu_max": 10.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "_pi",
+            "desde_min": 29967614,
+            "minutos": 500,
+            "cpu_max": 95.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "revistas-hd",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 2.0,
+            "ram_max_kb": 200000
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": 2400000,
+        "tipico_kb": 200000,
+        "caben": 20,
+        "limita": "ram",
+        "dias_medidos": 6
+      }
+    },
+    {
+      "nombre": "Un poco más largo y sí domina",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29958114,
+            "minutos": 9499,
+            "cpu_max": 10.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "_pi",
+            "desde_min": 29967613,
+            "minutos": 501,
+            "cpu_max": 95.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "revistas-hd",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 2.0,
+            "ram_max_kb": 200000
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": 2400000,
+        "tipico_kb": 200000,
+        "caben": 0,
+        "limita": "cpu",
+        "dias_medidos": 6
+      }
+    },
+    {
+      "nombre": "Con 2 días de datos",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29965234,
+            "minutos": 2880,
+            "cpu_max": 10.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "revistas-hd",
+            "desde_min": 29965234,
+            "minutos": 2880,
+            "cpu_max": 2.0,
+            "ram_max_kb": 200000
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": 2400000,
+        "tipico_kb": 200000,
+        "caben": 20,
+        "limita": "ram",
+        "dias_medidos": 2
+      }
+    },
+    {
+      "nombre": "Con menos de un día no se calcula",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29966675,
+            "minutos": 1439,
+            "cpu_max": 10.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "revistas-hd",
+            "desde_min": 29966675,
+            "minutos": 1439,
+            "cpu_max": 2.0,
+            "ram_max_kb": 200000
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": 2400000,
+        "tipico_kb": null,
+        "caben": null,
+        "limita": null,
+        "dias_medidos": 0
+      }
+    },
+    {
+      "nombre": "Sin historial",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": []
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": null,
+        "tipico_kb": null,
+        "caben": null,
+        "limita": null,
+        "dias_medidos": 0
+      }
+    },
+    {
+      "nombre": "Ningún proyecto pasa de 50 MB",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 10.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "media-player",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 2.0,
+            "ram_max_kb": 51200
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": 2400000,
+        "tipico_kb": null,
+        "caben": null,
+        "limita": null,
+        "dias_medidos": 6
+      }
+    },
+    {
+      "nombre": "El típico es el promedio de los proyectos grandes, con la mitad hacia arriba",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 10.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "revistas-hd",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 2.0,
+            "ram_max_kb": 200001
+          },
+          {
+            "entidad": "cursos-aula",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 4.0,
+            "ram_max_kb": 100000
+          },
+          {
+            "entidad": "media-player",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 0,
+            "ram_max_kb": 6144
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": 2400000,
+        "tipico_kb": 150001,
+        "caben": 20,
+        "limita": "cpu",
+        "dias_medidos": 6
+      }
+    },
+    {
+      "nombre": "El promedio de CPU también sube la mitad: con 2.01 caben 29 y con 2.00 cabrían 30",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 10.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "revistas-hd",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 2.0,
+            "ram_max_kb": 100000
+          },
+          {
+            "entidad": "cursos-aula",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 2.01,
+            "ram_max_kb": 100000
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": 2400000,
+        "tipico_kb": 100000,
+        "caben": 29,
+        "limita": "cpu",
+        "dias_medidos": 6
+      }
+    },
+    {
+      "nombre": "Lo de hace más de 7 días no cuenta, pero sí los días medidos",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 6600000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29948114,
+            "minutos": 5000,
+            "cpu_max": 90.0,
+            "ram_max_kb": 6000000
+          },
+          {
+            "entidad": "_pi",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 10.0,
+            "ram_max_kb": 2400000
+          },
+          {
+            "entidad": "revistas-hd",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 2.0,
+            "ram_max_kb": 200000
+          },
+          {
+            "entidad": "tickets",
+            "desde_min": 29948114,
+            "minutos": 5000,
+            "cpu_max": 50.0,
+            "ram_max_kb": 900000
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 5000000,
+        "pico_kb": 2400000,
+        "tipico_kb": 200000,
+        "caben": 20,
+        "limita": "ram",
+        "dias_medidos": 7
+      }
+    },
+    {
+      "nombre": "Una Pi llena: 0 y nunca negativo",
+      "entrada": {
+        "hora": 1798086874,
+        "total_kb": 8000000,
+        "disponible_kb": 1000000,
+        "historial": [
+          {
+            "entidad": "_pi",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 10.0,
+            "ram_max_kb": 7000000
+          },
+          {
+            "entidad": "revistas-hd",
+            "desde_min": 29958114,
+            "minutos": 10000,
+            "cpu_max": 2.0,
+            "ram_max_kb": 200000
+          }
+        ]
+      },
+      "esperado": {
+        "reserva_kb": 1600000,
+        "libre_ahora_kb": 0,
+        "pico_kb": 7000000,
+        "tipico_kb": 200000,
+        "caben": 0,
+        "limita": "ram",
+        "dias_medidos": 6
+      }
+    }
+  ]
+}

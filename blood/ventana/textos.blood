@@ -1,0 +1,72 @@
+/// La ventana de Pi Dashboard para Windows. Los textos y las reglas de conexión están en
+/// comun/formato.md.
+namespace pd_ventana
+
+/// Un dato que falta.
+pub const NADA: str = "—"
+
+fn con_decimal(decimas: i64) -> str { "${decimas / 10}.${decimas % 10}" }
+
+pub fn porcentaje(v: Option<f64>) -> str {
+    let .Some(x) = v else { return NADA.clone() }
+    let c = (x * 100.0).round().to_i64()
+    if c > 0 && c < 10 { return "<0.1 %" }
+    "${con_decimal((c + 5) / 10)} %"
+}
+
+pub fn kb(v: Option<i64>) -> str {
+    let .Some(x) = v else { return NADA.clone() }
+    if x > 0 && x < 512 { return "<1 MB" }
+    let mb = (x + 512) / 1024
+    if mb <= 1023 { "$mb MB" } else { "${con_decimal((x * 10 + (1 << 19)) >> 20)} GB" }
+}
+
+pub fn temperatura(v: Option<f64>) -> str {
+    if v is .Some(x) { "${((x * 10.0).round().to_i64() + 5) / 10} °C" } else { NADA.clone() }
+}
+
+pub fn velocidad(v: Option<i64>) -> str {
+    let .Some(x) = v else { return NADA.clone() }
+    if x <= 1023 { return "$x B/s" }
+    let kb = (x * 10 + 512) / 1024
+    if kb < 10240 { "${con_decimal(kb)} KB/s" } else { "${con_decimal((x * 10 + (1 << 19)) >> 20)} MB/s" }
+}
+
+pub fn encendido(v: Option<i64>) -> str {
+    let .Some(x) = v else { return NADA.clone() }
+    let d = x / 86400
+    let h = x / 3600 % 24
+    let m = x / 60 % 60
+    if d > 0 { "$d d $h h" } else if h > 0 { "$h h $m min" } else { "$m min" }
+}
+
+pub fn caben(c: pd_formato.Capacidad) -> str {
+    let .Some(n) = c.caben else { return "Todavía no hay datos para calcular cuántos proyectos caben" }
+    let cuantos = if n == 1 { "Cabe 1 proyecto más" } else if n > 1 { "Caben unos $n proyectos más" } else { "No cabe otro proyecto" }
+    if c.dias_medidos == 1 { "$cuantos, según los picos de 1 día" } else { "$cuantos, según los picos de ${c.dias_medidos} días" }
+}
+
+/// Avisos de la pantalla principal, en orden y sin el icono.
+pub fn avisos(e: pd_formato.Estado) -> Vec<str> {
+    let r: Vec<str> = []
+    if e.voltaje_bajo ?? false { r.push("Voltaje bajo: revisa la fuente de la Pi") }
+    let t = e.temperatura.cpu_c
+    if (t ?? 0.0) * 10.0 >= 800.5 { r.push("La CPU está a ${temperatura(t)}") }
+    if e.ram.disponible_kb is .Some(d) && e.ram.total_kb is .Some(total) && d * 100 < total * 20 { r.push("Queda menos del 20 % de la RAM") }
+    if (e.inventario_s ?? i64.MAX) > 60 { r.push("La lista de proyectos puede estar desactualizada") }
+    r
+}
+
+pub fn hace_cuanto(segundos: i64) -> str {
+    let s = std.num.max(segundos, 0)
+    if s < 60 { "hace $s s" } else if s < 3600 { "hace ${s / 60} min" } else if s < 86400 { "hace ${s / 3600} h" } else { "hace ${s / 86400} d" }
+}
+
+/// Pone la primera letra en mayúscula.
+pub fn oracion(s: str) -> str {
+    for c in s.chars() {
+        let primera = std.text.from_scalar(c)
+        return "${std.text.upper(primera)}${s[primera.len()..]}"
+    }
+    ""
+}

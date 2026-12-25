@@ -1,0 +1,109 @@
+/// La ventana de Pi Dashboard: muestra en la PC lo que contesta el agente de la Pi.
+namespace pd_ventana
+
+const USO: str = "Uso: PiDashboard-Blood.exe [-config archivo.json]"
+/// Cada cuánto se revisan el tema de Windows y la hora de aquí.
+const REVISAR_WINDOWS_MS: i64 = 2000
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, Windows, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }), std.tasks.PoolTasks } {
+        let .Some(ruta) = ruta_config(std.os.args(), std.sys.Env.var("APPDATA") ?? "") else {
+            avisar(USO)
+            return 2
+        }
+        let (config, problema) = leer_config(ruta)
+        let a = App.nueva(move config, problema)
+        let estado = std.sync.Channel.new<Pedido>(EN_ESPERA)
+        let procesos = std.sync.Channel.new<Pedido>(EN_ESPERA)
+        let historial = std.sync.Channel.new<Pedido>(EN_ESPERA)
+        let respuestas = std.sync.Channel.new<Respuesta>(EN_ESPERA)
+        let se_abrio = false
+        scope {
+            // Una tarea para cada cosa, y otra más donde se puede cambiar de opinión (la
+            // dirección y el rango) mientras la primera espera a una Pi que no contesta.
+            let t1 = fork { atender_red(estado, respuestas) }
+            let t2 = fork { atender_red(procesos, respuestas) }
+            let t3 = fork { atender_red(historial, respuestas) }
+            let t4 = fork { atender_red(estado, respuestas) }
+            let t5 = fork { atender_red(historial, respuestas) }
+            se_abrio = mostrar(mut a, ruta, estado, procesos, historial, respuestas)
+            std.tasks.Task.cancel(move t1)
+            std.tasks.Task.cancel(move t2)
+            std.tasks.Task.cancel(move t3)
+            std.tasks.Task.cancel(move t4)
+            std.tasks.Task.cancel(move t5)
+        }
+        std.sync.Channel.release(move estado)
+        std.sync.Channel.release(move procesos)
+        std.sync.Channel.release(move historial)
+        std.sync.Channel.release(move respuestas)
+        if se_abrio { return 0 }
+        avisar("No se pudo abrir la ventana.")
+        1
+    }
+}
+
+/// Dónde se guarda la configuración, o nada si los argumentos no se entienden.
+fn ruta_config(args: Vec<str>, appdata: str) -> Option<str> {
+    if args.is_empty() { return if appdata.is_empty() { .None } else { .Some("$appdata\\PiDashboard\\blood.json") } }
+    if args.len() == 1 && args[0].starts_with("-config=") && args[0].len() > 8 { return .Some(args[0][8..].clone()) }
+    if args.len() == 2 && args[0] == "-config" && !args[1].is_empty() { .Some(args[1].clone()) } else { .None }
+}
+
+fn ventana(a: App, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    sh.window_with(ui.app.MAIN, TITULO, ui.app.WindowSpec {
+        kind: .Standard { initial_size: ui.app.Size { w: 900.0, h: 640.0 }, min: .Some(ui.app.Size { w: 480.0, h: 400.0 }) }
+        theme: if a.oscuro() { .Dark } else { .Light }
+        capacity: 1024
+    })
+    sh.on_change({ i => .Tamano { ancho: i.w, alto: i.h, escala: i.scale } })
+}
+
+/// El ciclo de la ventana. Contesta si se pudo abrir.
+fn mostrar(mut a: App, ruta: str, estado: std.sync.Channel<Pedido>, procesos: std.sync.Channel<Pedido>, historial: std.sync.Channel<Pedido>,
+    respuestas: std.sync.Channel<Respuesta>) -> bool needs { ui.WindowHost, Windows, std.sys.Clock, std.sys.Fs } {
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    let siguiente: i64 = 0
+    let escala_del_icono: u32 = 0
+    while r.next(mut a, ventana, dibujar, { mut a, move m, mut _c => a.actualizar(move m) }) {
+        if r.has_open_error(ui.app.MAIN) { return false }
+        let ahora = Momento { ms: (std.sys.Clock.now() / 1_000_000).to_i64(), hora: std.sys.Clock.wall().ns / 1_000_000_000 }
+        let cambio = false
+        loop {
+            match std.sync.Channel.try_recv(respuestas) {
+                .Ok(x) => a.llego(move x, ahora)
+                .Err(_) => break
+            }
+            cambio = true
+        }
+        enviar(mut a, ahora, estado, procesos, historial)
+        if a.por_guardar {
+            a.guardar_en(ruta)
+            cambio = true
+        }
+        if ahora.ms >= siguiente {
+            siguiente = ahora.ms + REVISAR_WINDOWS_MS
+            let oscuro = windows_oscuro()
+            cambio = cambio || oscuro != a.oscuro_windows
+            a.oscuro_windows = oscuro
+            a.desfase = desfase()
+            escala_del_icono = poner_icono(escala_del_icono)
+        }
+        if escala_del_icono == 0 { escala_del_icono = poner_icono(0) }
+        a.raton_fuera = a.pantalla is .Detalle { .. } && !raton_encima()
+        if r.find_slot(ui.app.MAIN) is .Some(i) && r.take_slot(i) is .Some(lw) {
+            if a.revisar(mut lw.session.scene, r.now_ns()) { cambio = true }
+            r.restore_slot(i, move lw)
+        }
+        if cambio { r.invalidate(ui.app.MAIN) }
+        // Lo que se acaba de mover se dibuja y se revisa enseguida; si no, la barra de la
+        // lista se corregiría hasta el siguiente pedido.
+        r.set_idle_wait_ms(if cambio || a.hubo_mensaje { 1 } else { a.espera_ms(ahora) })
+        a.hubo_mensaje = false
+    }
+    true
+}
+
+/// Cuántos segundos se le suman a la hora universal para tener la de aquí.
+fn desfase() -> i64 needs { std.sys.Clock } { std.sys.Clock.zone_offset(std.sys.Clock.wall()) ?? 0 }

@@ -1,0 +1,179 @@
+{
+  "descripcion": "Docker no contestó a tiempo una vez. Se conserva la última lista de contenedores.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": null
+    }
+  },
+  "antes": {
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": {
+        "v": 1,
+        "hora": 1798086870,
+        "contenedores": [
+          {
+            "id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "nombre": "sitio-pruebas-base-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": "healthy",
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "2222222222222222222222222222222222222222222222222222222222222222",
+            "nombre": "sitio-pruebas-web-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          }
+        ],
+        "servicios": [
+          {
+            "id": "docker.service",
+            "tipo": "notify",
+            "activo": "active",
+            "sub": "running",
+            "habilitado": "enabled",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/docker.service"
+          },
+          {
+            "id": "media-player.service",
+            "tipo": "simple",
+            "activo": "active",
+            "sub": "running",
+            "habilitado": "enabled",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/media-player.service"
+          }
+        ]
+      }
+    }
+  },
+  "despues": {
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": "{\"v\": 1, \"hora\": 1798086873, \"contenedores\": null, \"servicios\": [{\"id\": \"docker.service\", \"tipo\": \"notify\", \"activo\": \"active\", \"sub\": \"running\", \"habilitado\": \"enabled\", \"resultado\": \"success\", \"cgroup\": \"/user.slice/user-1000.slice/user@1000.service/app.slice/docker.service\"}, {\"id\": \"media-player.service\", \"tipo\": \"simple\", \"activo\": \"active\", \"sub\": \"running\", \"habilitado\": \"enabled\", \"resultado\": \"success\", \"cgroup\": \"/user.slice/user-1000.slice/user@1000.service/app.slice/media-player.service\"}]}\n"
+    }
+  },
+  "esperado": {
+    "inventario_s": 1,
+    "cpu": {
+      "pct": 2.0
+    },
+    "sistema": {
+      "cpu_pct": 1.65,
+      "ram_kb": 1107136,
+      "partes": [
+        {
+          "nombre": "docker.service",
+          "tipo": "usuario",
+          "estado": "activo",
+          "cpu_pct": 0.1,
+          "ram_kb": 90112
+        }
+      ]
+    },
+    "proyectos": [
+      {
+        "id": "media-player",
+        "nombre": "media-player",
+        "orden": 2,
+        "estado": "activo",
+        "cpu_pct": 0,
+        "ram_kb": 6144,
+        "cache_kb": 0,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "media-player.service",
+            "tipo": "usuario",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 6144
+          }
+        ]
+      },
+      {
+        "id": "revistas-hd",
+        "nombre": "revistas",
+        "orden": 1,
+        "estado": "activo",
+        "cpu_pct": 0.2,
+        "ram_kb": 204800,
+        "cache_kb": 11264,
+        "limite_kb": 524288,
+        "partes": [
+          {
+            "nombre": "revistas-hd-respaldo.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "revistas-hd-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          },
+          {
+            "nombre": "revistas-hd-v2.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0.2,
+            "ram_kb": 194560
+          },
+          {
+            "nombre": "revistas-hd.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      },
+      {
+        "id": "sitio-pruebas",
+        "nombre": "sitio-apps",
+        "orden": 3,
+        "estado": "activo",
+        "cpu_pct": 0.15,
+        "ram_kb": 81920,
+        "cache_kb": 10240,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "sitio-pruebas-base-1",
+            "tipo": "docker",
+            "estado": "activo",
+            "cpu_pct": 0.1,
+            "ram_kb": 51200
+          },
+          {
+            "nombre": "sitio-pruebas-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          },
+          {
+            "nombre": "sitio-pruebas-web-1",
+            "tipo": "docker",
+            "estado": "activo",
+            "cpu_pct": 0.05,
+            "ram_kb": 20480
+          }
+        ]
+      }
+    ]
+  }
+}

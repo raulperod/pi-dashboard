@@ -1,0 +1,15 @@
+# Servicio de usuario del dueño de Docker. Lo instala instalar.sh.
+[Unit]
+Description=Inventario de proyectos para Pi Dashboard
+After=docker.service
+
+[Service]
+ExecStart=/usr/local/lib/pi-dashboard/inventario.sh
+Restart=always
+RestartSec=5
+# El programa docker ocupa unos 30 MB mientras contesta.
+MemoryMax=64M
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,72 @@
+namespace pd_agente
+
+const MAX_CONEXIONES: u64 = 16
+
+/// Todo lo que usa el agente. Lo comparten la lectura de cada 2 segundos y las respuestas,
+/// que corren por turnos en el mismo hilo.
+pub struct Central {
+    l: Lector
+    procesos: Procesos
+    /// La última lectura, ya en JSON.
+    ultimo: Option<str>
+    avisos: Avisos
+    lecturas: u64
+    /// Cuándo se guardó el historial, en ms.
+    guardado: i64
+}
+
+pub fn Central.nueva(move l: Lector) -> Central {
+    Central { l, procesos: Procesos.nuevo(), ultimo: .None, avisos: Avisos.nuevos(), lecturas: 0, guardado: 0 }
+}
+
+/// Contesta las rutas del contrato. No usa el enrutador de `http`, que acepta HEAD.
+pub fn Central.contestar(mut c: Central, metodo: http.Method, ruta: str, consulta: str, ms: i64, hora: i64) -> http.Response needs { Fuente, std.sys.Fs } {
+    if ruta != "/v1/estado" && ruta != "/v1/procesos" && ruta != "/v1/historial" && ruta != "/v1/salud" { return texto_plano(404, "no existe") }
+    if !(metodo is .Get) { return texto_plano(405, "solo se acepta GET").with_header("Allow", "GET") }
+    if ruta == "/v1/salud" { return texto_plano(200, "ok") }
+    if ruta == "/v1/estado" {
+        return if c.ultimo is .Some(t) { json_listo(t.clone()) } else { texto_plano(503, "todavía no hay una lectura") }
+    }
+    if ruta == "/v1/procesos" { return json_listo(std.json.encode(c.procesos.pedir(c.l.duenos, ms, hora))) }
+    c.historial(consulta)
+}
+
+priv fn Central.historial(c: Central, consulta: str) -> http.Response needs { std.sys.Fs } {
+    let malo = "faltan datos o no son válidos"
+    let pares = try { http.parse_query_pairs(consulta)? } catch { _ => return texto_plano(400, malo) }
+    let entidad = valor_de(pares, "entidad")
+    let .Some(desde) = a_numero(valor_de(pares, "desde")) else { return texto_plano(400, malo) }
+    let .Some(hasta) = a_numero(valor_de(pares, "hasta")) else { return texto_plano(400, malo) }
+    if entidad.is_empty() { return texto_plano(400, malo) }
+    match try c.l.h.consultar(entidad, desde, hasta) {
+        .Ok(r) => json_listo(std.json.encode(r))
+        .Err(.Rango) => texto_plano(400, "el rango de fechas no es válido")
+        .Err(.Entidad) => texto_plano(404, "la entidad no existe")
+        .Err(.Disco) => texto_plano(500, "no se pudo leer el historial")
+    }
+}
+
+/// El primero con esa llave; vacío si no está.
+priv fn valor_de(pares: Vec<(str, str)>, llave: str) -> str {
+    for p in pares { if p.0 == llave { return p.1.clone() } }
+    ""
+}
+
+priv fn texto_plano(estado: u16, t: str) -> http.Response { http.Response.text(estado, t.clone()).with_content_type("text/plain; charset=utf-8").with_header("Cache-Control", "no-store") }
+
+priv fn json_listo(move t: str) -> http.Response {
+    http.Response.text(200, move t).with_content_type("application/json").with_header("Cache-Control", "no-store")
+}
+
+/// Escribe cada problema una sola vez, y cuando se resuelve.
+pub struct Avisos { ultimo: Map<str, str> }
+
+fn Avisos.nuevos() -> Avisos { Avisos { ultimo: Map.new() } }
+
+/// Lo que hay que escribir, si cambió. Vacío quiere decir que ya funciona.
+fn Avisos.poner(mut a: Avisos, tema: str, problema: str) -> Option<str> {
+    let t = problema.replace("\n", "; ")
+    if (a.ultimo.lookup_str(tema) ?? "") == t { return .None }
+    a.ultimo.insert(tema.clone(), t.clone())
+    .Some(if t.is_empty() { "$tema: ya funciona" } else { "$tema: $t" })
+}

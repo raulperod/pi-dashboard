@@ -1,0 +1,128 @@
+{
+  "descripcion": "El contenedor se reinició hace 10 minutos y no lo ha vuelto a hacer.",
+  "base": "normal",
+  "antes": {
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": {
+        "contenedores": [
+          {
+            "id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "nombre": "sitio-pruebas-base-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": "healthy",
+            "reinicios": 4,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "2222222222222222222222222222222222222222222222222222222222222222",
+            "nombre": "sitio-pruebas-web-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          }
+        ]
+      }
+    }
+  },
+  "entre": [
+    {
+      "ms": 2000,
+      "hora": 1798086874,
+      "archivos": {
+        "/run/pi-dashboard/inventario.json": {
+          "contenedores": [
+            {
+              "id": "1111111111111111111111111111111111111111111111111111111111111111",
+              "nombre": "sitio-pruebas-base-1",
+              "grupo": "sitio-pruebas",
+              "estado": "running",
+              "salud": "healthy",
+              "reinicios": 5,
+              "sin_memoria": false,
+              "salida": 0,
+              "politica": "unless-stopped"
+            },
+            {
+              "id": "2222222222222222222222222222222222222222222222222222222222222222",
+              "nombre": "sitio-pruebas-web-1",
+              "grupo": "sitio-pruebas",
+              "estado": "running",
+              "salud": null,
+              "reinicios": 0,
+              "sin_memoria": false,
+              "salida": 0,
+              "politica": "unless-stopped"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "despues": {
+    "ms": 602000,
+    "hora": 1798087474,
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": {
+        "contenedores": [
+          {
+            "id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "nombre": "sitio-pruebas-base-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": "healthy",
+            "reinicios": 5,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "2222222222222222222222222222222222222222222222222222222222222222",
+            "nombre": "sitio-pruebas-web-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          }
+        ]
+      }
+    }
+  },
+  "esperado": {
+    "proyectos": [
+      {
+        "id": "media-player"
+      },
+      {
+        "id": "revistas-hd"
+      },
+      {
+        "id": "sitio-pruebas",
+        "estado": "activo",
+        "partes": [
+          {
+            "nombre": "sitio-pruebas-base-1",
+            "estado": "activo"
+          },
+          {
+            "nombre": "sitio-pruebas-tunel.service",
+            "estado": "activo"
+          },
+          {
+            "nombre": "sitio-pruebas-web-1",
+            "estado": "activo"
+          }
+        ]
+      }
+    ]
+  }
+}

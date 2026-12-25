@@ -1,0 +1,367 @@
+namespace pd_agente
+
+const CGROUPS: str = "/sys/fs/cgroup"
+const CARPETA_UNIDADES: str = "/etc/systemd/system"
+const FRESCO_S: i64 = 60 // un inventario más viejo ya no explica un contenedor nuevo
+const REINICIO_RECIENTE: i64 = 600_000 // ms
+const LARGO_ID_CORTO: u64 = 12
+
+const SUFIJOS: [str; 7] = ["-tunel", "-caddy", "-https", "-respaldo", "-restauracion", "-copia", "-v2"]
+
+/// Lo que se sabe de un servicio, del sistema o del usuario.
+@derive(std.Json)
+pub struct Servicio { id: str = "", activo: str = "", sub: str = "", habilitado: str = "", cgroup: str = "" }
+
+@derive(std.Json)
+pub struct Contenedor {
+    id: str = ""
+    nombre: str = ""
+    grupo: Option<str>
+    estado: str = ""
+    salud: Option<str>
+    reinicios: i64 = 0
+    sin_memoria: bool = false
+    salida: i64 = 0
+    politica: str = ""
+}
+
+@derive(std.Json)
+pub struct Inventario { v: i64 = 0, hora: Option<i64>, contenedores: Option<Vec<Contenedor>>, servicios: Option<Vec<Servicio>> }
+
+@derive(std.Json)
+pub struct Configuracion { nombres: Option<Map<str, str>>, juntar: Option<Map<str, str>>, ocultar: Option<Vec<str>>, sufijos: Option<Vec<str>> }
+
+/// Recuerda qué servicios corrían en la consulta anterior. Con eso sabe desde cuándo
+/// repartir el consumo de uno que acaba de aparecer.
+pub struct Seguidor {
+    consultado: bool = false
+    momento: i64 = 0
+    corren: Set<str> = []
+    /// Cuándo se supo por última vez que no corrían. Sirve solo para la siguiente lectura.
+    nuevos: Map<str, i64> = Map.new()
+    /// No se sabe desde cuándo corren. También solo para la siguiente lectura.
+    primera: bool = false
+}
+
+fn Seguidor.nuevo() -> Seguidor { Seguidor { consultado: false, momento: 0, corren: [], nuevos: Map.new(), primera: false } }
+
+fn Seguidor.consulta(mut s: Seguidor, momento: i64, lista: Vec<Servicio>) {
+    let corren: Set<str> = []
+    s.nuevos.clear()
+    for x in lista {
+        if x.cgroup.is_empty() { continue }
+        if s.consultado && !s.corren.contains(x.id) { s.nuevos.insert(x.id.clone(), s.momento) }
+        corren.insert(x.id.clone())
+    }
+    s.primera = !s.consultado
+    s.consultado = true
+    s.corren = move corren
+    s.momento = momento
+}
+
+fn Seguidor.leido(mut s: Seguidor) {
+    s.nuevos.clear()
+    s.primera = false
+}
+
+/// Lo que el lector recuerda para saber qué hay en la Pi.
+pub struct Memoria {
+    /// Los dos archivos, como se leyeron la última vez: se interpretan solo si cambian.
+    archivo_inventario: Option<std.bytes.Bytes> = .None
+    archivo_config: Option<std.bytes.Bytes> = .None
+
+    config: Configuracion = Configuracion { nombres: .None, juntar: .None, ocultar: .None, sufijos: .None }
+    /// La del último inventario.
+    hora: Option<i64> = .None
+    contenedores: Vec<Contenedor> = []
+    /// Si ya hubo una lista de contenedores.
+    conocidos: bool = false
+    /// Si el último inventario trae la lista de contenedores.
+    docker_al_dia: bool = false
+    de_usuario: Vec<Servicio> = []
+    del_sistema: Vec<Servicio> = []
+
+    usuario: Seguidor = Seguidor.nuevo()
+    sistema: Seguidor = Seguidor.nuevo()
+    reinicios: Map<str, i64> = Map.new()
+    /// Cuándo subieron los reinicios, en ms.
+    subieron: Map<str, i64> = Map.new()
+}
+
+/// Pregunta a systemctl por los servicios. Si no contesta, se conserva lo último que dijo.
+pub fn Lector.consultar(mut l: Lector, ms: i64) needs { Fuente } fails { SinRespuesta } {
+    let archivos = try { Fuente.lista(CARPETA_UNIDADES)? } catch {
+        Falta.NoExiste => []
+        Falta.Ilegible => fail SinRespuesta { que: "no se pudo leer $CARPETA_UNIDADES" }
+    }
+    let nombres = [n.clone() for n in archivos if n.ends_with(".service") && !n.contains("@.")]
+    let lista: Vec<Servicio> = []
+    if !nombres.is_empty() { // sin nombres, systemctl habla de sí mismo
+        let vistos: Set<str> = []
+        for bloque in Fuente.systemctl(nombres)? {
+            let s = Servicio {}
+            let bien = false
+            let propio = false
+            for r in std.text.lines(bloque) {
+                let p = try { std.text.split_once(r, "=")? } catch { _ => continue }
+                match p.before {
+                    "Id" => s.id = p.after.clone()
+                    "LoadState" => bien = p.after == "loaded"
+                    "FragmentPath" => propio = p.after.starts_with("$CARPETA_UNIDADES/")
+                    "ActiveState" => s.activo = p.after.clone()
+                    "SubState" => s.sub = p.after.clone()
+                    "UnitFileState" => s.habilitado = p.after.clone()
+                    "ControlGroup" => s.cgroup = p.after.clone()
+                    _ => ()
+                }
+            }
+            if bien && propio && vistos.insert(s.id.clone()) { lista.push(move s) }
+        }
+    }
+    l.m.sistema.consulta(ms, lista)
+    l.m.del_sistema = move lista
+}
+
+/// Lee un archivo y lo interpreta si cambió. `.None` si no cambió o está dañado.
+priv fn leer_json<T: std.Json>(b: std.bytes.Bytes, mut antes: Option<std.bytes.Bytes>) -> Option<T> {
+    if antes is .Some(a) && a.view_of().eq(b.view_of()) { return .None }
+    antes = .Some(b.clone())
+    (try std.json.decode_bytes<T>(b)).ok()
+}
+
+fn leer_configuracion(mut l: Lector) needs { Fuente } {
+    match move try Fuente.leer(l.ruta_proyectos) {
+        .Ok(b) => if leer_json<Configuracion>(b, mut l.m.archivo_config) is .Some(c) { l.m.config = c.clone() }
+        .Err(e) => if e == Falta.NoExiste {
+            l.m.config = Configuracion { nombres: .None, juntar: .None, ocultar: .None, sufijos: .None }
+            l.m.archivo_config = .None
+        }
+    }
+}
+
+fn leer_inventario(mut l: Lector, ms: i64) needs { Fuente } {
+    let b = try { Fuente.leer(l.ruta_inventario)? } catch { _ => return }
+    let .Some(i) = leer_json<Inventario>(b, mut l.m.archivo_inventario) else { return }
+    let .Some(hora) = i.hora else { return }
+    if i.v != pd_formato.VERSION || hora < 0 || hora > 1 << 40 { return } // más allá no es una fecha
+    l.m.hora = .Some(hora)
+    if i.servicios is .Some(s) {
+        l.m.usuario.consulta(hora, s)
+        l.m.de_usuario = s.clone()
+    }
+    l.m.docker_al_dia = i.contenedores.is_some()
+    let .Some(contenedores) = i.contenedores else { return }
+    l.m.conocidos = true
+    let reinicios: Map<str, i64> = Map.new()
+    let subieron: Map<str, i64> = Map.new()
+    for c in contenedores {
+        reinicios.insert(c.id.clone(), c.reinicios)
+        if l.m.reinicios.lookup_str(c.id) is .Some(antes) && c.reinicios > antes {
+            subieron.insert(c.id.clone(), ms)
+        } else if l.m.subieron.lookup_str(c.id) is .Some(cuando) {
+            subieron.insert(c.id.clone(), cuando)
+        }
+    }
+    l.m.reinicios = move reinicios
+    l.m.subieron = move subieron
+    l.m.contenedores = contenedores.clone()
+}
+
+/// Quita los sufijos conocidos: «cursos-aula-tunel» es de «cursos-aula».
+fn Configuracion.familia(c: Configuracion, nombre: str) -> str {
+    let r = nombre.clone()
+    let quitado = true
+    while quitado {
+        quitado = false
+        for s in SUFIJOS { quitado = quitar(mut r, s) || quitado }
+        if c.sufijos is .Some(otros) { for s in otros { quitado = quitar(mut r, s) || quitado } }
+    }
+    r
+}
+
+priv fn quitar(mut nombre: str, sufijo: str) -> bool {
+    if sufijo.is_empty() || nombre.len() <= sufijo.len() || !nombre.ends_with(sufijo) { return false }
+    nombre = nombre[0..nombre.len() - sufijo.len()].clone()
+    true
+}
+
+/// A qué proyecto pertenece un nombre; vacío si va en el sistema.
+fn Configuracion.proyecto(c: Configuracion, nombre: str) -> str {
+    let id = c.familia(nombre)
+    if c.juntar is .Some(m) && m.get_view_str(id) is .Some(otro) { id = otro.to_owned() }
+    if c.ocultar is .Some(v) && v.contains(id) { return "" }
+    id
+}
+
+/// Una de las piezas de un proyecto, con lo que hace falta para sumarla.
+pub struct Pieza {
+    parte: pd_formato.Parte
+    /// Vacío: sistema.
+    proyecto: str = ""
+    permanente: bool = false
+    /// Vacío: no corre.
+    cgroup: str = ""
+    /// Centésimas.
+    cpu: Option<i64> = .None
+    cache: Option<i64> = .None
+    limite: Option<i64> = .None
+    /// No se sabe cuánto llevaba consumido.
+    primera: bool = false
+    /// Los ms entre los que se reparte su CPU, si acaba de aparecer.
+    paso: i64 = 0
+}
+
+fn parte(nombre: str, tipo: str, estado: str) -> pd_formato.Parte {
+    pd_formato.Parte { nombre: nombre.clone(), tipo: tipo.clone(), estado: estado.clone(), cpu_pct: .None, ram_kb: .None }
+}
+
+fn piezas(l: Lector, ms: i64, hora: i64) -> Vec<Pieza> needs { Fuente } {
+    let todas: Vec<Pieza> = []
+    for x in l.m.del_sistema { todas.push(de_servicio(l, x, "systemd", l.m.sistema, ms, 1)) }
+    for x in l.m.de_usuario { todas.push(de_servicio(l, x, "usuario", l.m.usuario, hora, 1000)) }
+
+    let corriendo = cgroups_de_docker()
+    let conocidos: Set<str> = []
+    for c in l.m.contenedores {
+        conocidos.insert(c.id.clone())
+        let subio = if l.m.subieron.lookup_str(c.id) is .Some(cuando) { ms - cuando < REINICIO_RECIENTE } else { false }
+        let proyecto = "" // suelto y sin política de reinicio: es de paso
+        if c.grupo is .Some(g) && !g.is_empty() {
+            proyecto = l.m.config.proyecto(g)
+        } else if c.permanente() {
+            proyecto = l.m.config.proyecto(c.nombre)
+        }
+        todas.push(Pieza { parte: parte(c.nombre, "docker", c.como_esta(subio)), permanente: c.permanente(), cgroup: corriendo.get_cloned_str(c.id) ?? "", proyecto })
+    }
+    // Uno que apareció después del último inventario ya trae su aviso en camino.
+    let al_dia = if l.m.docker_al_dia && l.m.hora is .Some(h) { hora - h <= FRESCO_S } else { false }
+    let sin_nombre = if al_dia { "" } else { pd_formato.SIN_IDENTIFICAR }
+    for id in corriendo.keys_view() {
+        if conocidos.contains(id) { continue }
+        todas.push(Pieza { parte: parte(id[0..std.num.min(LARGO_ID_CORTO, id.len())].clone(), "docker", pd_formato.ACTIVO), cgroup: corriendo.get_cloned_str(id) ?? "", proyecto: sin_nombre.clone() })
+    }
+    todas.sort_by { a, b => a.parte.nombre.cmp(b.parte.nombre) }
+    todas
+}
+
+/// `ahora` es el momento en el reloj de esa lista, y `a_ms` cuántos ms vale cada unidad.
+priv fn de_servicio(l: Lector, x: Servicio, tipo: str, s: Seguidor, ahora: i64, a_ms: i64) -> Pieza {
+    let p = Pieza { parte: parte(x.id, tipo, x.como_esta()), cgroup: x.cgroup.clone(), primera: s.primera
+        permanente: x.habilitado == "enabled" || x.habilitado == "enabled-runtime" }
+    let nombre = std.text.strip_suffix(x.id, ".service") ?? x.id.clone()
+    if x.id != "docker.service" && !nombre.starts_with("pi-dashboard") { p.proyecto = l.m.config.proyecto(nombre) }
+    if s.nuevos.lookup_str(x.id) is .Some(desde) { p.paso = (ahora - desde) * a_ms }
+    p
+}
+
+/// Los contenedores que corren: del ID a su cgroup.
+priv fn cgroups_de_docker() -> Map<str, str> needs { Fuente } {
+    let r: Map<str, str> = Map.new()
+    for u in Fuente.lista("$CGROUPS/user.slice") ?? [] {
+        if !u.starts_with("user-") || !u.ends_with(".slice") { continue }
+        for s in Fuente.lista("$CGROUPS/user.slice/$u") ?? [] {
+            if !s.starts_with("user@") || !s.ends_with(".service") { continue }
+            let carpeta = "/user.slice/$u/$s/user.slice"
+            for c in Fuente.lista("$CGROUPS$carpeta") ?? [] {
+                if c.starts_with("docker-") && c.ends_with(".scope") { r.insert(c[7..c.len() - 6].clone(), "$carpeta/$c") }
+            }
+        }
+    }
+    r
+}
+
+fn Servicio.como_esta(s: Servicio) -> str {
+    if s.activo == "failed" || s.sub.starts_with("auto-restart") { return pd_formato.FALLA }
+    match s.activo {
+        "active" | "reloading" | "activating" | "deactivating" => pd_formato.ACTIVO
+        _ => pd_formato.APAGADO
+    }
+}
+
+fn Contenedor.permanente(c: Contenedor) -> bool { !c.politica.is_empty() && c.politica != "no" }
+
+fn Contenedor.como_esta(c: Contenedor, reinicio_hace_poco: bool) -> str {
+    let corre = c.estado == "running"
+    let salida_normal = c.salida == 0 || c.salida == 130 || c.salida == 137 || c.salida == 143
+    if c.estado == "restarting" || reinicio_hace_poco || (corre && c.salud == .Some("unhealthy")) || (!corre && c.sin_memoria)
+        || (!corre && !c.permanente() && !salida_normal) { return pd_formato.FALLA }
+    if corre { pd_formato.ACTIVO } else { pd_formato.APAGADO }
+}
+
+/// Lee el consumo de una pieza. Si su carpeta ya no existe, no consume nada; si existe y no
+/// se puede leer, no se sabe.
+fn medir(mut p: Pieza, antes: Option<Contadores>, mut ahora: Contadores) needs { Fuente } {
+    if p.cgroup.is_empty() { return apagar(mut p) }
+    let carpeta = "$CGROUPS${p.cgroup}"
+    let memoria = campos("$carpeta/memory.stat")
+    let uso: Option<i64> = if campos("$carpeta/cpu.stat") is .Some(c) { c.dato("usage_usec") } else { .None }
+    if (memoria.is_none() || uso.is_none()) && (try Fuente.lista(carpeta)) is .Err(.NoExiste) { return apagar(mut p) }
+
+    ahora.partes.insert(p.cgroup.clone(), uso)
+    if memoria is .Some(m) {
+        let cache = (m.dato("active_file") ?? 0) + (m.dato("inactive_file") ?? 0) + (m.dato("slab_reclaimable") ?? 0)
+        // memory.current no sirve: trae hasta 1 MB por núcleo que el kernel apartó y nadie usa.
+        let total = suma([m.dato("anon"), m.dato("file"), m.dato("kernel"), m.dato("sock")])
+        if total is .Some(t) { p.parte.ram_kb = .Some(std.num.max(t - cache, 0) / 1024) }
+        p.cache = .Some(cache / 1024)
+    }
+    if numero("$carpeta/memory.max") is .Some(x) { p.limite = .Some(x / 1024) } // «max» no es un número
+    let .Some(previo) = antes else { return }
+    if p.primera { return }
+    // Una que acaba de aparecer cuenta todo lo que lleva.
+    let a = if p.paso > 0 { uso } else { aumento(previo.partes, p.cgroup, uso) }
+    let nucleos = std.num.max(ahora.cpu.len().to_i64() - 1, 0)
+    if a is .Some(x) { p.cpu = porcentaje(x, std.num.max(ahora.ms - previo.ms, p.paso) * 1000 * nucleos) }
+}
+
+priv fn apagar(mut p: Pieza) {
+    p.cpu = .Some(0)
+    p.parte.ram_kb = .Some(0)
+    p.cache = .Some(0)
+    p.limite = .None
+}
+
+/// `.None` si falta algún dato.
+fn suma(v: Vec<Option<i64>>) -> Option<i64> {
+    let total: i64 = 0
+    for x in v {
+        let .Some(n) = x else { return .None }
+        total += n
+    }
+    .Some(total)
+}
+
+/// Junta las piezas de un proyecto. También da su CPU en centésimas.
+fn Configuracion.armar(c: Configuracion, id: str, piezas: Vec<Pieza>) -> (pd_formato.Proyecto, Option<i64>) {
+    let p = pd_formato.Proyecto { id: id.clone(), nombre: id.clone(), orden: .None, estado: pd_formato.APAGADO, cpu_pct: .None, ram_kb: .None, cache_kb: .None, limite_kb: .None, partes: [] }
+    if c.nombres is .Some(m) && m.get_view_str(id) is .Some(n) && !n.is_empty() { p.nombre = n.to_owned() }
+    if id == pd_formato.SIN_IDENTIFICAR { p.nombre = "sin identificar" }
+    let permanentes: u64 = 0
+    let permanentes_activas: u64 = 0
+    let activas: u64 = 0
+    let falla = false
+    for x in piezas {
+        let activa = x.parte.estado == pd_formato.ACTIVO
+        falla = falla || x.parte.estado == pd_formato.FALLA
+        if activa { activas += 1 }
+        if x.permanente {
+            permanentes += 1
+            if activa { permanentes_activas += 1 }
+        }
+        if x.limite is .Some(v) && v > (p.limite_kb ?? -1) { p.limite_kb = .Some(v) }
+        p.partes.push(pd_formato.Parte { cpu_pct: pd_formato.pct(x.cpu), ..x.parte.clone() })
+    }
+    if falla {
+        p.estado = pd_formato.FALLA
+    } else if (permanentes > 0 && permanentes_activas == permanentes) || (permanentes == 0 && activas > 0) {
+        p.estado = pd_formato.ACTIVO
+    } else if permanentes_activas > 0 {
+        p.estado = pd_formato.INCOMPLETO
+    }
+    let cpu = suma([x.cpu for x in piezas])
+    if cpu is .Some(v) { cpu = .Some(std.num.min(v, 10_000)) }
+    p.cpu_pct = pd_formato.pct(cpu)
+    p.ram_kb = suma([x.parte.ram_kb for x in piezas])
+    p.cache_kb = suma([x.cache for x in piezas])
+    (move p, cpu)
+}

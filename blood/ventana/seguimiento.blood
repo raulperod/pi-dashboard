@@ -1,0 +1,67 @@
+namespace pd_ventana
+
+/// Lo que solo se sabe después de dibujar: dónde quedó la lista, qué control se eligió con el
+/// teclado y qué señala el mouse. También cumple lo que mueve la lista: su barra, la rueda y el
+/// teclado. Contesta si hay que dibujar otra vez.
+///
+/// Se lee aquí, y no con `on_input`, porque eso haría de cada gráfica y de la lista entera una
+/// parada más del teclado.
+pub fn App.revisar(mut a: App, mut w: ui.Scene<Msg>, t_ns: u64) -> bool {
+    let id = a.id_lista()
+    if a.al_inicio {
+        let _ = w.eph.scroll_by(id, 0.0 - w.scroll_of(id), 0.0, t_ns)
+        a.avance.arriba = 0.0
+    }
+    let enfocado = if w.eph.pointer_focus { ui.Id.none() } else { w.eph.focus }
+    let sobre = a.lo_que_senala(w)
+    let cambio = enfocado != a.enfocado || sobre != a.detalle.sobre || a.al_inicio
+    a.al_inicio = false
+    a.detalle.sobre = sobre
+    let nuevo = Avance {}
+    if w.scroll_range_for(id.bits) is .Some(s) {
+        nuevo = Avance { arriba: w.scroll_of(id), visible: s.height, maximo: s.most }
+        let rueda = nuevo.arriba - a.avance.arriba
+        let destino = if a.destino is .Some(d) { d } else if enfocado != a.enfocado {
+            nuevo.arriba + fuera_de_vista(w, id, enfocado)
+        } else if rueda != 0.0 && nuevo.maximo == a.avance.maximo {
+            // Blood avanza un renglón por paso de la rueda. Windows, tres.
+            a.avance.arriba + rueda * 3.0
+        } else { nuevo.arriba }
+        destino = std.num.clamp(destino, 0.0, s.most)
+        if destino != nuevo.arriba {
+            let _ = w.eph.scroll_by(id, destino - nuevo.arriba, s.most, t_ns)
+            nuevo.arriba = w.scroll_of(id)
+        }
+    }
+    a.destino = .None
+    a.enfocado = enfocado
+    if nuevo == a.avance { return cambio }
+    a.avance = nuevo
+    true
+}
+
+/// Cuánto hay que mover la lista para ver completo un control suyo.
+fn fuera_de_vista(w: ui.Scene<Msg>, lista: ui.Id, control: ui.Id) -> f32 {
+    let d = w.slab.v.decl
+    let .Some(i) = d.find(control) else { return 0.0 }
+    let .Some(l) = d.find(lista) else { return 0.0 }
+    if i <= l || i >= d.end[l.to_u64()] { return 0.0 }
+    let .Some(r) = w.rect_of(control) else { return 0.0 }
+    let .Some(z) = w.rect_of(lista) else { return 0.0 }
+    if r.y < z.y + AIRE { r.y - z.y - AIRE } else { std.num.max(r.y + r.h + AIRE - z.y - z.h, 0.0) }
+}
+
+/// La hora de la lectura que señala el mouse, si está sobre una gráfica.
+fn App.lo_que_senala(a: App, w: ui.Scene<Msg>) -> Option<i64> {
+    if a.raton_fuera { return .None }
+    let .Detalle { .. } = a.pantalla else { return .None }
+    let .Some(z) = w.rect_of(a.id_lista()) else { return .None }
+    let x = w.eph.pointer_x
+    let y = w.eph.pointer_y
+    if y < z.y || y >= z.y + z.h { return .None }
+    for g in a.graficas() {
+        let area = a.id_lista().child("detalle").child(g.medida.titulo()).child("trazo").child("area")
+        if w.rect_of(area) is .Some(r) && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h { return g.lectura_cercana((x - r.x) / r.w) }
+    }
+    .None
+}

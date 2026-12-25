@@ -1,0 +1,75 @@
+{
+  "descripcion": "El respaldo arrancó un segundo después de la primera consulta y se descubre 9 segundos más tarde. Usó un núcleo completo: es 22.5 % repartido entre los 10 segundos, y no 100 % en los últimos 2.",
+  "base": "normal",
+  "entre": [
+    {
+      "ms": 8000,
+      "hora": 1798086880,
+      "archivos": {
+        "/sys/fs/cgroup/system.slice/revistas-hd-respaldo.service/memory.current": "32505856\n",
+        "/sys/fs/cgroup/system.slice/revistas-hd-respaldo.service/memory.stat": "anon 31387648\nfile 0\nkernel 4096\nsock 65536\ninactive_file 0\nactive_file 0\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+        "/sys/fs/cgroup/system.slice/revistas-hd-respaldo.service/memory.max": "max\n",
+        "/sys/fs/cgroup/system.slice/revistas-hd-respaldo.service/cpu.stat": "usage_usec 7000000\nuser_usec 5250000\nsystem_usec 1750000\n"
+      }
+    }
+  ],
+  "despues": {
+    "ms": 10000,
+    "hora": 1798086882,
+    "archivos": {
+      "/sys/fs/cgroup/system.slice/revistas-hd-respaldo.service/memory.current": "32505856\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-respaldo.service/memory.stat": "anon 31387648\nfile 0\nkernel 4096\nsock 65536\ninactive_file 0\nactive_file 0\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-respaldo.service/memory.max": "max\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-respaldo.service/cpu.stat": "usage_usec 9000000\nuser_usec 6750000\nsystem_usec 2250000\n"
+    },
+    "systemctl": {
+      "revistas-hd-respaldo.service": "Type=oneshot\nResult=success\nControlGroup=/system.slice/revistas-hd-respaldo.service\nId=revistas-hd-respaldo.service\nLoadState=loaded\nActiveState=activating\nSubState=start\nFragmentPath=/etc/systemd/system/revistas-hd-respaldo.service\nUnitFileState=static\n"
+    }
+  },
+  "esperado": {
+    "proyectos": [
+      {
+        "id": "media-player"
+      },
+      {
+        "id": "revistas-hd",
+        "estado": "activo",
+        "cpu_pct": 22.7,
+        "ram_kb": 235520,
+        "partes": [
+          {
+            "nombre": "revistas-hd-respaldo.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 22.5,
+            "ram_kb": 30720
+          },
+          {
+            "nombre": "revistas-hd-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          },
+          {
+            "nombre": "revistas-hd-v2.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0.2,
+            "ram_kb": 194560
+          },
+          {
+            "nombre": "revistas-hd.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      },
+      {
+        "id": "sitio-pruebas"
+      }
+    ]
+  }
+}

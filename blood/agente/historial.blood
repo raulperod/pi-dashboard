@@ -1,0 +1,332 @@
+namespace pd_agente
+
+const MINUTOS_DIA: i64 = 1440
+const DIAS_GUARDADOS: i64 = 30
+const DIAS_MEMORIA: i64 = 7 // los que necesita la capacidad
+const PARA_CONFIAR: u64 = 60 // minutos que debe sostenerse una fecha antes de borrar algo
+const ARCHIVO_IDS: str = "entidades.txt"
+
+/// Lo que consumió una entidad en una lectura. CPU en centésimas, RAM en kB.
+pub struct Muestra { pub id: str, pub cpu: Option<i64>, pub ram: Option<i64> }
+
+/// El consumo de cada minuto durante 30 días.
+pub struct Historial {
+    /// Vacía: solo en memoria.
+    carpeta: str
+    /// Por qué no se guarda, si no se pudo leer entidades.txt.
+    sin_disco: Option<str>
+
+    ids: Vec<str>
+    ordenes: Map<str, u64>
+    /// Cuántos ids ya están en el disco.
+    escritos: u64
+
+    /// Completa desde el minuto `memoria_desde`.
+    memoria: Vec<Registro>
+    /// Los que faltan de escribir.
+    pendientes: Vec<Registro>
+    ultimo: Map<u16, u32>
+    /// 0: ninguno.
+    primero_pi: u32
+    /// Los últimos minutos de _pi desde que arrancó el agente.
+    recientes: Vec<u32>
+
+    memoria_desde: u32
+    /// El que se está juntando.
+    minuto: u32
+    temp: u16
+    abierto: Map<u16, Acumulado>
+
+    resumen: Resumen
+    /// El minuto en que se calculó el resumen.
+    resumen_de: Option<i64>
+}
+
+@derive(Copy)
+pub struct Acumulado { cpu: Promedio, ram: Promedio, cpu_max: u16, ram_max: u32, lecturas: u16 }
+
+/// Siempre devuelve un historial que sirve. Si la carpeta no se puede usar, trabaja en
+/// memoria y dice por qué. `guardar` lo vuelve a intentar, salvo que entidades.txt exista y
+/// no se pueda leer.
+pub fn Historial.abrir(carpeta: str, hora: i64) -> (Historial, Option<str>) needs { std.sys.Fs } {
+    let h = Historial {
+        carpeta: carpeta.clone(), sin_disco: .None, ids: [], ordenes: Map.new(), escritos: 0, memoria: [], pendientes: [], ultimo: Map.new(),
+        primero_pi: 0, recientes: [], memoria_desde: 0, minuto: 0, temp: NADA16, abierto: Map.new(), resumen: Resumen {}, resumen_de: .None
+    }
+    agregar_id(mut h, pd_formato.PI)
+    if carpeta.is_empty() { return (move h, .None) }
+    h.memoria_desde = restar(hora / 60, DIAS_MEMORIA)
+    if (try std.sys.Fs.make_dir_all(carpeta)) is .Err(e) { return (move h, .Some("$e")) }
+    if (try leer_ids(mut h)) is .Err(e) {
+        // Sin saber el orden guardado, escribir mezclaría los datos de los proyectos.
+        h.carpeta = ""
+        h.memoria_desde = 0
+        h.sin_disco = .Some("$e")
+        return (move h, .Some("$e"))
+    }
+    let falla = leer_dias(mut h)
+    (move h, move falla)
+}
+
+priv fn restar(minuto: i64, dias: i64) -> u32 { std.num.max(minuto - dias * MINUTOS_DIA, 0).to_u32() }
+
+priv fn agregar_id(mut h: Historial, id: str) -> u64 {
+    let n = h.ids.len()
+    h.ids.push(id.clone())
+    h.ordenes.insert(id.clone(), n)
+    n
+}
+
+/// Un último renglón sin terminar quedó a medias por un apagón, y se quita.
+priv fn leer_ids(mut h: Historial) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ruta = "${h.carpeta}/$ARCHIVO_IDS"
+    let b = try { std.sys.Fs.read(ruta)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return
+        e => fail e
+    }
+    let n = b.len()
+    while n > 0 && b[n - 1] != '\n' { n -= 1 }
+    if n < b.len() { recortar(ruta, n)? }
+    if n == 0 { return }
+    let i: u64 = 0
+    for id in std.text.from_utf8_lossy(b[0..n - 1]).split("\n") {
+        if i > 0 { agregar_id(mut h, id) } // la primera siempre es _pi
+        i += 1
+    }
+    h.escritos = h.ids.len()
+}
+
+priv fn recortar(ruta: str, largo: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let f = std.sys.Fs.open(ruta, .ReadWrite)?
+    let r = try std.sys.Fs.truncate(f, largo)
+    std.sys.Fs.close(move f)?
+    r?
+}
+
+/// Los archivos de cada día, en orden. No borra los viejos: el reloj puede estar mal al
+/// arrancar.
+priv fn dias_en(carpeta: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let r = [x.name.clone() for x in std.sys.Fs.list(carpeta)? if es_dia(x.name) && !(x.kind is .Dir)]
+    r.sort()
+    r
+}
+
+/// Si es como «2026-12-24.bin».
+priv fn es_dia(nombre: str) -> bool {
+    if nombre.len() != 14 || !nombre.ends_with(".bin") { return false }
+    for i in 0..10 {
+        let c = nombre.byte(i)
+        if i == 4 || i == 7 {
+            if c != '-' { return false }
+        } else if c < '0' || c > '9' {
+            return false
+        }
+    }
+    true
+}
+
+priv fn leer_dias(mut h: Historial) -> Option<str> needs { std.sys.Fs } {
+    let fallas: Vec<str> = []
+    let dias = try { dias_en(h.carpeta)? } catch { e => return .Some("$e") }
+    for nombre in dias {
+        let ruta = "${h.carpeta}/$nombre"
+        let bien = try { std.sys.Fs.read(ruta)? } catch { e => { fallas.push("$e"); continue } }
+        let entero = bien.len() / TAMANO * TAMANO
+        if entero < bien.len() && (try recortar(ruta, entero)) is .Err(e) { fallas.push("$e") }
+        for i in 0..entero / TAMANO {
+            if registro_en(bien, i, nombre) is .Some(r) {
+                anotar_fechas(mut h, r)
+                if r.minuto >= h.memoria_desde { h.memoria.push(r) }
+            }
+        }
+    }
+    juntar(fallas)
+}
+
+priv fn juntar(fallas: Vec<str>) -> Option<str> { if fallas.is_empty() { .None } else { .Some(std.text.join(fallas, "; ")) } }
+
+/// `.None` si el registro no es del día del archivo: está dañado, y una fecha equivocada
+/// echaría a perder todo lo que se calcula con ella.
+fn registro_en(b: [u8], i: u64, nombre: str) -> Option<Registro> {
+    let r = Registro.leer(b[i * TAMANO..(i + 1) * TAMANO])
+    if dia(r.minuto) == nombre { .Some(r) } else { .None }
+}
+
+/// El archivo en el que va un minuto.
+fn dia(minuto: u32) -> str { "${std.time.format_date(std.time.civil_from_days(minuto.to_i64() / MINUTOS_DIA))}.bin" }
+
+priv fn anotar_fechas(mut h: Historial, r: Registro) {
+    let antes = h.ultimo.lookup(r.entidad) ?? 0
+    h.ultimo.insert(r.entidad, std.num.max(antes, r.minuto))
+    if r.entidad == 0 && (h.primero_pi == 0 || r.minuto < h.primero_pi) { h.primero_pi = r.minuto }
+}
+
+/// El número fijo de un proyecto. Si es nuevo, lo agrega.
+pub fn Historial.orden(mut h: Historial, id: str) -> i64 needs { std.sys.Fs } {
+    if h.ordenes.lookup_str(id) is .Some(n) { return n.to_i64() }
+    let n = agregar_id(mut h, id)
+    // Si no se puede escribir ahora, `guardar` lo intenta otra vez y lo reporta.
+    let _ = try guardar_ids(mut h)
+    n.to_i64()
+}
+
+/// Suma una lectura al minuto que se está juntando. Al empezar otro minuto, cierra el
+/// anterior.
+pub fn Historial.anotar(mut h: Historial, hora: i64, temp: Option<i64>, muestras: Vec<Muestra>) needs { std.sys.Fs } {
+    let m = (std.num.max(hora, 0) / 60).to_u32()
+    if m != h.minuto {
+        cerrar_minuto(mut h)
+        h.minuto = m
+        h.temp = NADA16
+    }
+    h.temp = mayor16(h.temp, corto(temp))
+    for x in muestras {
+        let n = h.orden(x.id).to_u16()
+        let a = h.abierto.lookup(n) ?? Acumulado { cpu: Promedio {}, ram: Promedio {}, cpu_max: NADA16, ram_max: NADA32, lecturas: 0 }
+        a.lecturas += 1
+        if x.cpu is .Some(v) {
+            a.cpu.agregar(v, 1)
+            a.cpu_max = mayor16(a.cpu_max, corto(.Some(v)))
+        }
+        if x.ram is .Some(v) {
+            a.ram.agregar(v, 1)
+            a.ram_max = mayor32(a.ram_max, largo(.Some(v)))
+        }
+        h.abierto.insert(n, a)
+    }
+}
+
+priv fn cerrar_minuto(mut h: Historial) {
+    let abierto = std.mem.replace(mut h.abierto, Map.new()).into_entries()
+    abierto.sort_by { a, b => a.0.cmp(b.0) }
+    for x in abierto {
+        let a = x.1
+        guardar_registro(mut h, Registro { minuto: h.minuto, entidad: x.0, temp: h.temp, cpu: corto(a.cpu.valor()), cpu_max: a.cpu_max
+            ram: largo(a.ram.valor()), ram_max: a.ram_max, lecturas: a.lecturas })
+    }
+}
+
+/// Guarda un minuto ya cerrado.
+pub fn Historial.agregar(mut h: Historial, id: str, r: Registro) needs { std.sys.Fs } {
+    let entidad = h.orden(id).to_u16()
+    guardar_registro(mut h, Registro { entidad, ..r })
+}
+
+priv fn guardar_registro(mut h: Historial, r: Registro) {
+    anotar_fechas(mut h, r)
+    h.resumen_de = .None
+    h.memoria.push(r)
+    if r.entidad == 0 {
+        h.recientes.push(r.minuto)
+        if h.recientes.len() > PARA_CONFIAR { h.recientes.drop_front(h.recientes.len() - PARA_CONFIAR) }
+    }
+    if !h.carpeta.is_empty() {
+        h.pendientes.push(r)
+        let corte = restar(r.minuto.to_i64(), 1)
+        if h.pendientes[0].minuto < corte { h.pendientes.retain { p => p.minuto >= corte } }
+    }
+    olvidar(mut h)
+}
+
+/// El minuto más antiguo de la última hora anotada. Con él se decide qué ya es viejo: así,
+/// un reloj que se adelanta un rato no borra nada.
+priv fn fecha_firme(h: Historial) -> Option<i64> {
+    if h.recientes.len() < PARA_CONFIAR { return .None }
+    let menor = h.recientes[0]
+    for m in h.recientes { menor = std.num.min(menor, m) }
+    .Some(menor.to_i64())
+}
+
+/// Saca de la memoria lo que ya no hace falta, una vez cada tanto.
+priv fn olvidar(mut h: Historial) {
+    let .Some(minuto) = fecha_firme(h) else { return }
+    let corte = restar(minuto, if h.carpeta.is_empty() { DIAS_GUARDADOS } else { DIAS_MEMORIA })
+    let cada_cuanto: u32 = 60
+    if corte > h.memoria_desde + cada_cuanto {
+        h.memoria.retain { r => r.minuto >= corte }
+        h.memoria_desde = corte
+    }
+}
+
+priv fn guardar_ids(mut h: Historial) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if h.carpeta.is_empty() || h.escritos == h.ids.len() { return }
+    let texto = std.bytes.Bytes.new()
+    for i in h.escritos..h.ids.len() {
+        texto.push_str(h.ids[i])
+        texto.push_byte('\n')
+    }
+    agregar_a("${h.carpeta}/$ARCHIVO_IDS", texto, 1)?
+    h.escritos = h.ids.len()
+}
+
+/// Escribe los minutos cerrados que falten, y dice qué falló. Lo que no se pueda escribir se
+/// queda para la siguiente vez, un día como máximo.
+pub fn Historial.guardar(mut h: Historial) -> Option<str> needs { std.sys.Fs } {
+    if h.sin_disco is .Some(e) { return .Some(e.clone()) }
+    if h.carpeta.is_empty() || (h.pendientes.is_empty() && h.escritos == h.ids.len()) { return .None }
+    if (try std.sys.Fs.make_dir_all(h.carpeta)) is .Err(e) { return .Some("$e") }
+    // Primero los nombres: un registro nunca debe apuntar a uno que no existe.
+    if (try guardar_ids(mut h)) is .Err(e) { return .Some("$e") }
+    let por_dia: Map<str, std.bytes.Bytes> = Map.new()
+    for r in h.pendientes {
+        let i = por_dia.ensure(dia(r.minuto), std.bytes.Bytes.new())
+        por_dia.with_value_mut(i) { b => r.codificar(mut b) }
+    }
+    let fallas: Vec<str> = []
+    let dias = por_dia.into_entries()
+    dias.sort_by { a, b => a.0.cmp(b.0) }
+    for x in dias {
+        if (try agregar_a("${h.carpeta}/${x.0}", x.1, TAMANO)) is .Err(e) {
+            fallas.push("$e")
+        } else {
+            h.pendientes.retain { r => dia(r.minuto) != x.0 }
+        }
+    }
+    borrar_viejos(h, mut fallas)
+    juntar(fallas)
+}
+
+/// Quita los días que pasaron de 30.
+priv fn borrar_viejos(h: Historial, mut fallas: Vec<str>) needs { std.sys.Fs } {
+    let .Some(minuto) = fecha_firme(h) else { return }
+    let viejo = dia(restar(minuto, DIAS_GUARDADOS))
+    let dias = try { dias_en(h.carpeta)? } catch { e => { fallas.push("$e"); return } }
+    for nombre in dias {
+        if nombre < viejo && (try std.sys.Fs.remove("${h.carpeta}/$nombre")) is .Err(e) { fallas.push("$e") }
+    }
+}
+
+/// Escribe al final del archivo, alineado a un múltiplo de unidad. Si se queda a medias, por
+/// ejemplo con el disco lleno, lo deja como estaba.
+priv fn agregar_a(ruta: str, b: [u8], unidad: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let f = std.sys.Fs.open(ruta, .ReadWriteCreate)?
+    let r = try escribir_al_final(f, b, unidad)
+    let cerrado = try std.sys.Fs.close(move f)
+    r?
+    cerrado?
+}
+
+priv fn escribir_al_final(f: std.os.Fd, b: [u8], unidad: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fin = std.sys.Fs.size(f)? / unidad * unidad
+    if (try std.sys.Fs.write_at(f, fin, b)) is .Err(e) {
+        let _ = try std.sys.Fs.truncate(f, fin)
+        fail e.clone()
+    }
+    std.sys.Fs.sync(f, .Stable)?
+}
+
+/// Guarda todo, también el minuto que se estaba juntando.
+pub fn Historial.cerrar(mut h: Historial) -> Option<str> needs { std.sys.Fs } {
+    cerrar_minuto(mut h)
+    h.guardar()
+}
+
+/// Los proyectos con algún registro en los últimos 30 días.
+pub fn Historial.con_registros(h: Historial, hora: i64) -> Vec<str> {
+    let corte = restar(hora / 60, DIAS_GUARDADOS)
+    let r: Vec<str> = []
+    for n in 1..h.ids.len() {
+        if h.ultimo.lookup(n.to_u16()) is .Some(u) && u > corte { r.push(h.ids[n].clone()) }
+    }
+    r
+}

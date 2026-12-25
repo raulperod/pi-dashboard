@@ -1,0 +1,70 @@
+{
+  "descripcion": "El túnel está habilitado pero no corre.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/sys/fs/cgroup/system.slice/revistas-hd-tunel.service/memory.current": null,
+      "/sys/fs/cgroup/system.slice/revistas-hd-tunel.service/memory.stat": null,
+      "/sys/fs/cgroup/system.slice/revistas-hd-tunel.service/memory.max": null
+    },
+    "systemctl": {
+      "revistas-hd-tunel.service": "Type=simple\nResult=success\nControlGroup=\nId=revistas-hd-tunel.service\nLoadState=loaded\nActiveState=inactive\nSubState=dead\nFragmentPath=/etc/systemd/system/revistas-hd-tunel.service\nUnitFileState=enabled\n"
+    }
+  },
+  "antes": {
+    "archivos": {
+      "/sys/fs/cgroup/system.slice/revistas-hd-tunel.service/cpu.stat": null
+    }
+  },
+  "despues": {
+    "archivos": {
+      "/sys/fs/cgroup/system.slice/revistas-hd-tunel.service/cpu.stat": null
+    }
+  },
+  "esperado": {
+    "proyectos": [
+      {
+        "id": "media-player"
+      },
+      {
+        "id": "revistas-hd",
+        "estado": "incompleto",
+        "cpu_pct": 0.2,
+        "ram_kb": 194560,
+        "partes": [
+          {
+            "nombre": "revistas-hd-respaldo.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "revistas-hd-tunel.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "revistas-hd-v2.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0.2,
+            "ram_kb": 194560
+          },
+          {
+            "nombre": "revistas-hd.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      },
+      {
+        "id": "sitio-pruebas"
+      }
+    ]
+  }
+}

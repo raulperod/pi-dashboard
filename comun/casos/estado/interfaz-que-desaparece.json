@@ -1,0 +1,26 @@
+{
+  "descripcion": "Se desconectó el Wi-Fi entre las dos lecturas. Lo que llevaba contado no se vuelve a sumar.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/sys/class/net/wlan0/device/uevent": null
+    }
+  },
+  "antes": {
+    "archivos": {
+      "/sys/class/net/wlan0/device/uevent": ""
+    }
+  },
+  "despues": {
+    "archivos": {
+      "/sys/class/net/wlan0/statistics/rx_bytes": null,
+      "/sys/class/net/wlan0/statistics/tx_bytes": null
+    }
+  },
+  "esperado": {
+    "red_bps": {
+      "recibe": 2048,
+      "envia": 5120
+    }
+  }
+}

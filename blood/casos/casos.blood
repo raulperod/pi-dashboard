@@ -1,0 +1,175 @@
+/// Lee los casos de prueba de comun/casos. Solo lo usan las pruebas.
+/// Las reglas están en comun/casos/LEEME.md.
+namespace pd_casos
+
+/// Desde la carpeta blood/, donde se corren las pruebas.
+const CARPETA: str = "../comun/casos"
+
+/// Un caso de /v1/estado, ya mezclado con su base.
+pub struct Caso {
+    pub nombre: str
+    pub lecturas: Vec<Lectura>
+    pub historial: Vec<Serie>
+    pub esperado: std.json.Value
+}
+
+/// Lo que el agente encuentra en la Pi en un momento.
+pub struct Lectura {
+    pub ms: i64
+    pub hora: i64
+    /// Si en esta lectura le pregunta a systemctl.
+    pub consulta: bool
+    pub archivos: Map<str, str>
+    /// De cada servicio a su respuesta; `.None` si no contestó.
+    pub systemctl: Option<Map<str, str>>
+    pub discos: Vec<Disco>
+}
+
+@derive(std.Json) pub struct Disco { pub montaje: str, pub total_kb: i64, pub libre_kb: i64 }
+
+/// Varios minutos seguidos e iguales del historial.
+@derive(std.Json) pub struct Serie { pub entidad: str, pub desde_min: i64, pub minutos: i64, pub cpu_max: f64, pub ram_max_kb: i64 }
+
+/// Una de las secciones de los demás archivos.
+@derive(std.Json) pub struct Prueba { pub nombre: str = "", pub entrada: std.json.Value, pub esperado: std.json.Value }
+
+@derive(Show) pub struct Malo { pub que: str }
+
+fn leer(archivo: str) -> std.json.Value needs { std.sys.Fs } fails { Malo } {
+    let ruta = "$CARPETA/$archivo.json"
+    try { std.json.decode<std.json.Value>(std.sys.Fs.read_text(ruta)?)? } catch {
+        std.sys.IoError { .. } => fail Malo { que: "no se pudo leer $ruta" }
+        std.Malformed { .. } => fail Malo { que: "$ruta no es UTF-8" }
+        std.json.Bad { .. } => fail Malo { que: "$ruta no es JSON" }
+    }
+}
+
+/// Las pruebas de una sección, por ejemplo «kb» de textos.json.
+pub fn seccion(archivo: str, nombre: str) -> Vec<Prueba> needs { std.sys.Fs } fails { Malo } {
+    let todo = leer(archivo)?
+    let .Some(s) = todo.get_view(nombre) else { fail Malo { que: "$archivo no tiene la sección $nombre" } }
+    convertir<Vec<Prueba>>(s)?
+}
+
+/// Los nombres de los casos de /v1/estado.
+pub fn de_estado() -> Vec<str> needs { std.sys.Fs } fails { Malo } {
+    let lista = try { std.sys.Fs.list("$CARPETA/estado")? } catch { _ => fail Malo { que: "no se pudo leer $CARPETA/estado" } }
+    let r = [x.name[0..x.name.len() - 5].clone() for x in lista if x.name.ends_with(".json")]
+    r.sort()
+    r
+}
+
+pub fn convertir<T: std.Json>(v: std.json.Value) -> T fails { Malo } {
+    let texto = std.json.encode(v)
+    try { std.json.decode<T>(texto)? } catch { std.json.Bad { expected, field, .. } => fail Malo { que: "se esperaba $expected en ${field ?? "un caso"}" } }
+}
+
+pub fn estado(nombre: str) -> Caso needs { std.sys.Fs } fails { Malo } {
+    let o = leer("estado/$nombre")?
+    let esperado = campo(o, "esperado")
+    if o.get_view("base") is .Some(.Str { value }) {
+        let base = leer("estado/$value")?
+        o = mezclar(base, o)
+    }
+    let historial: Vec<Serie> = if o.get_view("historial") is .Some(h) { convertir<Vec<Serie>>(h)? } else { [] }
+    let comun = campo(o, "comun")
+    let lecturas: Vec<Lectura> = []
+    if o.get_view("antes") is .Some(a) {
+        let antes = mezclar(comun, a)
+        lecturas.push(lectura(antes, true)?)
+        if o.get_view("entre") is .Some(.List { items }) {
+            for i in 0..items.len() { lecturas.push(lectura(mezclar(antes, items.get(i)), false)?) }
+        }
+    }
+    lecturas.push(lectura(mezclar(comun, campo(o, "despues")), true)?)
+    Caso { nombre: nombre.clone(), lecturas, historial, esperado }
+}
+
+pub fn campo(v: std.json.Value, llave: str) -> std.json.Value {
+    if v.get_view(llave) is .Some(x) { x.to_owned() } else { .Null }
+}
+
+/// Aplica `encima` como un parche: los objetos se mezclan, lo demás se reemplaza y null borra.
+pub fn mezclar(base: std.json.Value, encima: std.json.Value) -> std.json.Value {
+    let .Object { keys, values } = encima else { return encima.clone() }
+    let r = std.json.object()
+    if base is .Object { keys: antes, values: valores } {
+        for i in 0..antes.len() {
+            if encima.get_view(antes.get(i)) is .Some(nuevo) {
+                if !(nuevo is .Null) { r.push(antes.get(i), mezclar(valores.get(i), nuevo)) }
+            } else {
+                r.push(antes.get(i), valores.get(i).clone())
+            }
+        }
+    }
+    for i in 0..keys.len() {
+        let repetida = base is .Object { .. } && base.get_view(keys.get(i)).is_some()
+        if !repetida && !(values.get(i) is .Null) { r.push(keys.get(i), mezclar(.Null, values.get(i))) }
+    }
+    r.finish()
+}
+
+pub fn textos(v: std.json.Value) -> Map<str, str> {
+    let m: Map<str, str> = Map.new()
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            // Si el contenido no es texto, el archivo contiene ese JSON.
+            let t = if values.get(i) is .Str { value } { value.clone() } else { std.json.encode(values.get(i)) }
+            m.insert(keys.get(i).clone(), move t)
+        }
+    }
+    m
+}
+
+pub fn archivos(v: std.json.Value) -> Map<str, str> { textos(campo(v, "archivos")) }
+
+pub fn lectura(v: std.json.Value, consulta: bool) -> Lectura fails { Malo } {
+    Lectura {
+        ms: convertir<i64>(campo(v, "ms"))?
+        hora: convertir<i64>(campo(v, "hora"))?
+        consulta
+        archivos: archivos(v)
+        systemctl: if v.get_view("systemctl") is .Some(s) { .Some(textos(s)) } else { .None }
+        discos: if v.get_view("discos") is .Some(d) { convertir<Vec<Disco>>(d)? } else { [] }
+    }
+}
+
+/// Lo que no coincide. Se compara solo lo que aparece en `esperado`.
+pub fn diferencias(esperado: std.json.Value, real: std.json.Value) -> Vec<str> {
+    let r: Vec<str> = []
+    comparar("", esperado, real, mut r)
+    r
+}
+
+fn comparar(donde: str, a: std.json.Value, b: std.json.Value, mut r: Vec<str>) {
+    match a {
+        .Object { keys, values } => {
+            let .Object { .. } = b else {
+                r.push("$donde: debe ser un objeto y es ${std.json.encode(b)}")
+                return
+            }
+            for i in 0..keys.len() {
+                let aqui = if donde.is_empty() { keys.get(i).clone() } else { "$donde.${keys.get(i)}" }
+                if b.get_view(keys.get(i)) is .Some(x) { comparar(aqui, values.get(i), x, mut r) } else { r.push("$aqui: falta") }
+            }
+        }
+        .List { items } => {
+            let .List { items: otros } = b else {
+                r.push("$donde: debe ser una lista y es ${std.json.encode(b)}")
+                return
+            }
+            if items.len() != otros.len() {
+                r.push("$donde: debe tener ${items.len()} elementos y tiene ${otros.len()}")
+                return
+            }
+            for i in 0..items.len() { comparar("$donde[$i]", items.get(i), otros.get(i), mut r) }
+        }
+        .Number { value } => {
+            let igual = if b is .Number { value: otro } { numero(value.text) == numero(otro.text) } else { false }
+            if !igual { r.push("$donde: debe ser ${value.text} y es ${std.json.encode(b)}") }
+        }
+        _ => if a != b { r.push("$donde: debe ser ${std.json.encode(a)} y es ${std.json.encode(b)}") }
+    }
+}
+
+fn numero(t: str) -> f64 { std.num.parse_f64(t) ?? std.f64.NAN }

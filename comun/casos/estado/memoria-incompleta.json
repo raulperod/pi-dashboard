@@ -1,0 +1,61 @@
+{
+  "descripcion": "A memory.stat le falta kernel: la RAM no se sabe, pero la caché sí.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/sys/fs/cgroup/system.slice/revistas-hd-v2.service/memory.stat": "anon 199225344\nfile 9437184\nsock 0\ninactive_file 6291456\nactive_file 3145728\nslab_reclaimable 1048576\nslab_unreclaimable 4096\n"
+    }
+  },
+  "esperado": {
+    "sistema": {
+      "ram_kb": 1311936
+    },
+    "proyectos": [
+      {
+        "id": "media-player",
+        "ram_kb": 6144
+      },
+      {
+        "id": "revistas-hd",
+        "estado": "activo",
+        "cpu_pct": 0.2,
+        "ram_kb": null,
+        "cache_kb": 11264,
+        "partes": [
+          {
+            "nombre": "revistas-hd-respaldo.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "revistas-hd-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          },
+          {
+            "nombre": "revistas-hd-v2.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0.2,
+            "ram_kb": null
+          },
+          {
+            "nombre": "revistas-hd.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      },
+      {
+        "id": "sitio-pruebas",
+        "ram_kb": 81920
+      }
+    ]
+  }
+}

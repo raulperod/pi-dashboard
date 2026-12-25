@@ -1,0 +1,150 @@
+{
+  "descripcion": "Docker y el propio visor van en el sistema. Un servicio enmascarado y un alias de otro del sistema no aparecen, y un alias de uno propio no se cuenta dos veces.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/etc/systemd/system/pi-dashboard-go.service": "",
+      "/etc/systemd/system/rpcbind.service": "",
+      "/etc/systemd/system/sshd.service": "",
+      "/etc/systemd/system/revistas.service": "",
+      "/sys/fs/cgroup/system.slice/pi-dashboard-go.service/memory.current": "9437184\n",
+      "/sys/fs/cgroup/system.slice/pi-dashboard-go.service/memory.stat": "anon 8318976\nfile 0\nkernel 4096\nsock 65536\ninactive_file 0\nactive_file 0\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/system.slice/pi-dashboard-go.service/memory.max": "67108864\n"
+    },
+    "systemctl": {
+      "pi-dashboard-go.service": "Type=simple\nResult=success\nControlGroup=/system.slice/pi-dashboard-go.service\nId=pi-dashboard-go.service\nLoadState=loaded\nActiveState=active\nSubState=running\nFragmentPath=/etc/systemd/system/pi-dashboard-go.service\nUnitFileState=enabled\n",
+      "rpcbind.service": "Type=simple\nResult=success\nControlGroup=\nId=rpcbind.service\nLoadState=masked\nActiveState=inactive\nSubState=dead\nFragmentPath=/etc/systemd/system/rpcbind.service\nUnitFileState=masked\n",
+      "revistas.service": "Type=simple\nResult=success\nControlGroup=/system.slice/revistas-hd-v2.service\nId=revistas-hd-v2.service\nLoadState=loaded\nActiveState=active\nSubState=running\nFragmentPath=/etc/systemd/system/revistas-hd-v2.service\nUnitFileState=enabled\n",
+      "sshd.service": "Type=simple\nResult=success\nControlGroup=/system.slice/ssh.service\nId=ssh.service\nLoadState=loaded\nActiveState=active\nSubState=running\nFragmentPath=/usr/lib/systemd/system/ssh.service\nUnitFileState=enabled\n"
+    }
+  },
+  "antes": {
+    "archivos": {
+      "/sys/fs/cgroup/system.slice/pi-dashboard-go.service/cpu.stat": "usage_usec 100000\nuser_usec 75000\nsystem_usec 25000\n"
+    }
+  },
+  "despues": {
+    "archivos": {
+      "/sys/fs/cgroup/system.slice/pi-dashboard-go.service/cpu.stat": "usage_usec 104000\nuser_usec 78000\nsystem_usec 26000\n"
+    }
+  },
+  "esperado": {
+    "cpu": {
+      "pct": 2.0
+    },
+    "sistema": {
+      "cpu_pct": 1.65,
+      "ram_kb": 1107136,
+      "partes": [
+        {
+          "nombre": "docker.service",
+          "tipo": "usuario",
+          "estado": "activo",
+          "cpu_pct": 0.1,
+          "ram_kb": 90112
+        },
+        {
+          "nombre": "pi-dashboard-go.service",
+          "tipo": "systemd",
+          "estado": "activo",
+          "cpu_pct": 0.05,
+          "ram_kb": 8192
+        }
+      ]
+    },
+    "proyectos": [
+      {
+        "id": "media-player",
+        "nombre": "media-player",
+        "orden": 2,
+        "estado": "activo",
+        "cpu_pct": 0,
+        "ram_kb": 6144,
+        "cache_kb": 0,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "media-player.service",
+            "tipo": "usuario",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 6144
+          }
+        ]
+      },
+      {
+        "id": "revistas-hd",
+        "nombre": "revistas",
+        "orden": 1,
+        "estado": "activo",
+        "cpu_pct": 0.2,
+        "ram_kb": 204800,
+        "cache_kb": 11264,
+        "limite_kb": 524288,
+        "partes": [
+          {
+            "nombre": "revistas-hd-respaldo.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "revistas-hd-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          },
+          {
+            "nombre": "revistas-hd-v2.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0.2,
+            "ram_kb": 194560
+          },
+          {
+            "nombre": "revistas-hd.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      },
+      {
+        "id": "sitio-pruebas",
+        "nombre": "sitio-apps",
+        "orden": 3,
+        "estado": "activo",
+        "cpu_pct": 0.15,
+        "ram_kb": 81920,
+        "cache_kb": 10240,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "sitio-pruebas-base-1",
+            "tipo": "docker",
+            "estado": "activo",
+            "cpu_pct": 0.1,
+            "ram_kb": 51200
+          },
+          {
+            "nombre": "sitio-pruebas-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          },
+          {
+            "nombre": "sitio-pruebas-web-1",
+            "tipo": "docker",
+            "estado": "activo",
+            "cpu_pct": 0.05,
+            "ram_kb": 20480
+          }
+        ]
+      }
+    ]
+  }
+}

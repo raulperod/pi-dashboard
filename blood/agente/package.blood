@@ -1,0 +1,13 @@
+Package {
+    name: "pd_agente"
+    version: "0.1.0"
+    entry: "pd_agente.main"
+    deps: [
+        Dep { name: "pd_formato" }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    test_deps: [
+        Dep { name: "pd_casos" }
+    ]
+    ffi: Ffi { symbols: ["statvfs"] }
+}

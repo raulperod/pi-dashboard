@@ -1,0 +1,358 @@
+namespace pd_ventana
+
+/// Lo que se está viendo. En el detalle, `id` es un proyecto o `pd_formato.PI`.
+@derive(Eq, Show)
+pub enum Pantalla { Principal, Procesos, Ajustes, Detalle { id: str } }
+
+/// Cuándo pasa algo: un reloj que nunca retrocede, en milisegundos, y la hora de la PC en
+/// segundos.
+@derive(Copy)
+pub struct Momento { pub ms: i64 = 0, pub hora: i64 = 0 }
+
+@derive(Copy, Eq, Show)
+pub enum De { Estado, Procesos, Historial }
+
+/// Algo que se le pregunta al agente.
+pub struct Pedido {
+    pub de: De
+    pub agente: str
+    /// La respuesta la repite. Si ya no es la vigente, se descarta.
+    pub vuelta: u64
+    pub entidad: str = ""
+    pub desde: i64 = 0
+    pub hasta: i64 = 0
+}
+
+pub enum Dato { Estado(pd_formato.Estado), Procesos(pd_formato.Procesos), Historial(pd_formato.Historial), Nada(Falla) }
+
+pub struct Respuesta { pub de: De, pub vuelta: u64, pub dato: Dato }
+
+/// Una petición que se repite.
+@derive(Copy)
+struct Turno { vuelta: u64 = 0, pidiendo: bool = false, inicio: i64 = 0, siguiente: i64 = 0 }
+
+fn Turno.listo(t: Turno, ms: i64) -> bool { !t.pidiendo && ms >= t.siguiente }
+
+/// Cada cuánto se revisa si ya llegó una respuesta que se está esperando.
+const ESPERANDO_RESPUESTA_MS: u64 = 30
+const SI_NO_CUPO_MS: i64 = 1000
+const MAXIMO_SIN_REVISAR_MS: u64 = 1000
+const CADA_PROCESOS_MS: i64 = 2000
+const CADA_HISTORIAL_MS: i64 = 60_000
+const TRAS_UNA_FALLA_MS: i64 = 5000
+/// Si la última lectura va tantos segundos adelante del historial, ya no espera su minuto.
+const MUY_ATRASADO: i64 = 120
+
+pub struct Rango { pub nombre: str, pub inicio: str, pub segundos: i64 }
+
+/// Los rangos de las gráficas. El primero lo junta la ventana; los demás los guarda el agente.
+pub const RANGOS: [Rango; 5] = [
+    Rango { nombre: "60 s", inicio: "hace 60 s", segundos: 0 }
+    Rango { nombre: "1 h", inicio: "hace 1 h", segundos: 3600 }
+    Rango { nombre: "24 h", inicio: "hace 24 h", segundos: 86400 }
+    Rango { nombre: "7 días", inicio: "hace 7 días", segundos: 604800 }
+    Rango { nombre: "30 días", inicio: "hace 30 días", segundos: 2592000 }
+]
+
+pub struct Detalle {
+    rango: u64 = 0
+    turno: Turno = Turno {}
+    pedido_hasta: i64 = 0
+    datos: Option<pd_formato.Historial> = .None
+    problema: str = ""
+    /// La hora que señala el mouse.
+    sobre: Option<i64> = .None
+}
+
+pub struct Tabla {
+    orden: u64 = POR_CPU
+    al_reves: bool = false
+    turno: Turno = Turno {}
+    datos: Option<pd_formato.Procesos> = .None
+    problema: str = ""
+}
+
+/// Dónde va la lista que se está viendo. Lo dice la ventana después de dibujar.
+@derive(Copy, Eq)
+pub struct Avance { pub arriba: f32 = 0.0, pub visible: f32 = 0.0, pub maximo: f32 = 0.0 }
+
+/// Todo lo que la ventana recuerda. No toca la red ni el disco: dice qué pedir y si hay que
+/// guardar.
+pub struct App {
+    pub config: Config
+    error_config: str = ""
+    pub por_guardar: bool = false
+    pub oscuro_windows: bool = false
+    /// Segundos que se le suman a la hora universal para tener la de aquí.
+    pub desfase: i64 = 0
+    pub ancho: f32 = 900.0
+    pub alto: f32 = 640.0
+    /// Cuántos pixeles tiene un punto.
+    pub escala: f32 = 1.0
+    pub avance: Avance = Avance {}
+    /// A dónde hay que llevar la lista, si se está arrastrando su barra.
+    pub destino: Option<f32> = .None
+    asida: f32 = 0.0
+    /// La lista debe empezar desde arriba, aunque la biblioteca recuerde dónde se quedó.
+    al_inicio: bool = false
+    /// Algo se oprimió o cambió de tamaño desde la última vez que se revisó la ventana.
+    pub hubo_mensaje: bool = false
+    /// El mouse salió de la ventana. La biblioteca no avisa y se queda con el último lugar.
+    pub raton_fuera: bool = false
+    /// El control que se eligió con el teclado.
+    enfocado: ui.Id = ui.Id.none()
+
+    modelo: Modelo = Modelo {}
+    vueltas: u64 = 0
+    turno: Turno = Turno {}
+    pub pantalla: Pantalla = .Principal
+    /// Los proyectos con sus partes a la vista.
+    abiertas: Vec<str> = []
+    escrito: str = ""
+    error_direccion: str = ""
+    detalle: Detalle = Detalle {}
+    tabla: Tabla = Tabla {}
+}
+
+pub enum Msg {
+    Ir { a: Pantalla }
+    Volver
+    Partes { id: str }
+    Rango { cual: u64 }
+    Ordenar { por: u64 }
+    Escribir { texto: str }
+    Guardar
+    Tema { cual: u64 }
+    Tamano { ancho: f32, alto: f32, escala: f32 }
+    Asir
+    /// Cuánto se ha movido la lista desde que se tomó su barra.
+    Arrastrar { dy: f32 }
+}
+
+/// `problema` es lo que falló al leer la configuración, si falló algo.
+pub fn App.nueva(move config: Config, problema: str) -> App {
+    let a = App { config, error_config: oracion(problema) }
+    if a.hay_agente() { a.conectar() } else { a.ir(.Ajustes) }
+    a
+}
+
+fn App.hay_agente(a: App) -> bool { !a.config.direccion.is_empty() }
+
+fn App.puede_volver(a: App) -> bool { a.pantalla != .Principal && a.hay_agente() }
+
+pub fn App.oscuro(a: App) -> bool { a.config.tema == TEMA_OSCURO || a.config.tema != TEMA_CLARO && a.oscuro_windows }
+
+pub fn App.angosta(a: App) -> bool { a.ancho < 640.0 }
+
+fn App.vuelta(mut a: App) -> u64 {
+    a.vueltas += 1
+    a.vueltas
+}
+
+/// Empieza de nuevo con la dirección guardada: no se mezclan datos de dos equipos.
+fn App.conectar(mut a: App) {
+    a.modelo = Modelo {}
+    a.turno = Turno { vuelta: a.vuelta() }
+    a.abrir_detalle()
+    a.abrir_procesos()
+}
+
+fn App.abrir_detalle(mut a: App) { a.detalle = Detalle { rango: a.detalle.rango, turno: Turno { vuelta: a.vuelta() } } }
+
+fn App.abrir_procesos(mut a: App) { a.tabla = Tabla { orden: a.tabla.orden, al_reves: a.tabla.al_reves, turno: Turno { vuelta: a.vuelta() } } }
+
+pub fn App.ir(mut a: App, move p: Pantalla) {
+    match p {
+        .Ajustes => {
+            a.escrito = a.config.direccion.clone()
+            a.error_direccion = ""
+        }
+        .Detalle { .. } => {
+            a.abrir_detalle()
+            a.al_inicio = true
+        }
+        .Procesos => {
+            a.abrir_procesos()
+            a.al_inicio = true
+        }
+        .Principal => ()
+    }
+    a.pantalla = move p
+    a.avance = Avance {}
+}
+
+pub fn App.actualizar(mut a: App, move m: Msg) {
+    a.hubo_mensaje = true
+    match move m {
+        .Ir { a: p } => a.ir(move p)
+        .Volver => if a.puede_volver() { a.ir(.Principal) }
+        .Partes { id } => if a.abiertas.contains(id) { a.abiertas.retain({ x => x != id }) } else { a.abiertas.push(move id) }
+        .Rango { cual } => if cual != a.detalle.rango {
+            a.detalle.rango = cual
+            a.abrir_detalle()
+        }
+        .Ordenar { por } => {
+            a.tabla.al_reves = por == a.tabla.orden && !a.tabla.al_reves
+            a.tabla.orden = por
+            a.al_inicio = true
+        }
+        .Escribir { texto } => a.escrito = move texto
+        .Guardar => a.guardar()
+        .Tema { cual } => {
+            a.config.tema = TEMAS[cual].0.clone()
+            a.por_guardar = true
+        }
+        .Tamano { ancho, alto, escala } => {
+            a.escala = std.num.max(escala, 0.5)
+            a.ancho = ancho
+            a.alto = alto
+        }
+        .Asir => a.asida = a.avance.arriba
+        .Arrastrar { dy } => a.llevar(a.asida, dy)
+    }
+}
+
+fn App.llevar(mut a: App, desde: f32, dy: f32) { a.destino = .Some(std.num.clamp(desde + dy, 0.0, a.avance.maximo)) }
+
+fn App.guardar(mut a: App) {
+    match try direccion(a.escrito) {
+        .Err(e) => a.error_direccion = oracion(e.que)
+        .Ok(d) => {
+            a.config.direccion = d.clone()
+            a.por_guardar = true
+            a.conectar()
+            a.ir(.Principal)
+        }
+    }
+}
+
+/// Guarda la configuración. Si no se puede, la ventana sigue y lo dice en Ajustes.
+pub fn App.guardar_en(mut a: App, ruta: str) needs { std.sys.Fs } {
+    a.por_guardar = false
+    a.error_config = match try a.config.guardar(ruta) {
+        .Err(e) => oracion(e.que)
+        .Ok(_) => ""
+    }
+}
+
+/// Lo que hay que preguntarle al agente en este momento.
+pub fn App.pedir(mut a: App, ahora: Momento) -> Vec<Pedido> {
+    let r: Vec<Pedido> = []
+    if !a.hay_agente() { return r }
+    let agente = a.config.direccion.clone()
+    if a.turno.listo(ahora.ms) {
+        empezar(mut a.turno, ahora.ms)
+        r.push(Pedido { de: .Estado, agente: agente.clone(), vuelta: a.turno.vuelta })
+    }
+    if a.modelo.conexion() != .EnLinea { return r }
+    let hora = if a.modelo.datos is .Some(e) { e.hora } else { 0 }
+    match a.pantalla {
+        .Procesos => if a.tabla.turno.listo(ahora.ms) {
+            empezar(mut a.tabla.turno, ahora.ms)
+            r.push(Pedido { de: .Procesos, agente, vuelta: a.tabla.turno.vuelta })
+        }
+        .Detalle { id } => {
+            let largo = RANGOS[a.detalle.rango].segundos
+            // Al despertar la PC, la última lectura avanza de golpe y lo que se ve quedó atrás.
+            let atrasado = a.detalle.datos.is_some() && a.detalle.problema.is_empty() && hora - a.detalle.pedido_hasta > MUY_ATRASADO
+            if largo > 0 && !a.detalle.turno.pidiendo && (atrasado || ahora.ms >= a.detalle.turno.siguiente) {
+                empezar(mut a.detalle.turno, ahora.ms)
+                a.detalle.pedido_hasta = hora
+                r.push(Pedido { de: .Historial, agente, vuelta: a.detalle.turno.vuelta, entidad: id.clone(), desde: hora - largo, hasta: hora })
+            }
+        }
+        _ => ()
+    }
+    r
+}
+
+/// Cuánto se puede dormir sin llegar tarde: poco si falta una respuesta, y si no, hasta el
+/// siguiente pedido.
+pub fn App.espera_ms(a: App, ahora: Momento) -> u64 {
+    if !a.hay_agente() { return MAXIMO_SIN_REVISAR_MS }
+    let vivos: Vec<Turno> = [a.turno]
+    if a.modelo.conexion() == .EnLinea {
+        if a.pantalla == .Procesos { vivos.push(a.tabla.turno) }
+        if a.pantalla is .Detalle { .. } && a.detalle.rango > 0 { vivos.push(a.detalle.turno) }
+    }
+    let r = MAXIMO_SIN_REVISAR_MS
+    for t in vivos {
+        r = std.num.min(r, if t.pidiendo { ESPERANDO_RESPUESTA_MS } else { std.num.max(t.siguiente - ahora.ms, 1).to_u64() })
+    }
+    r
+}
+
+fn empezar(mut t: Turno, ms: i64) {
+    t.pidiendo = true
+    t.inicio = ms
+}
+
+/// El pedido que se acaba de hacer no se pudo mandar.
+fn App.no_cupo(mut a: App, de: De) {
+    match de {
+        .Estado => terminar(mut a.turno, SI_NO_CUPO_MS)
+        .Procesos => terminar(mut a.tabla.turno, SI_NO_CUPO_MS)
+        .Historial => terminar(mut a.detalle.turno, SI_NO_CUPO_MS)
+    }
+}
+
+/// Recibe lo que contestó el agente.
+pub fn App.llego(mut a: App, move r: Respuesta, ahora: Momento) {
+    let vigente = match r.de {
+        .Estado => a.turno.vuelta
+        .Procesos => a.tabla.turno.vuelta
+        .Historial => a.detalle.turno.vuelta
+    }
+    if r.vuelta != vigente { return }
+    let de = r.de
+    match move r.dato {
+        .Estado(e) => a.modelo.recibir(move e, ahora.hora)
+        .Procesos(p) => {
+            a.tabla.problema = ""
+            a.tabla.datos = .Some(move p)
+        }
+        .Historial(h) => {
+            a.detalle.problema = ""
+            a.detalle.datos = .Some(move h)
+            terminar(mut a.detalle.turno, CADA_HISTORIAL_MS)
+        }
+        .Nada(f) => match de {
+            .Estado => a.modelo.fallar(f.texto(), ahora.hora)
+            .Procesos => a.tabla.problema = oracion(f.texto())
+            .Historial => {
+                a.detalle.problema = oracion(f.texto())
+                terminar(mut a.detalle.turno, TRAS_UNA_FALLA_MS)
+            }
+        }
+    }
+    match de {
+        .Estado => terminar(mut a.turno, a.modelo.espera() * 1000)
+        .Procesos => terminar(mut a.tabla.turno, CADA_PROCESOS_MS)
+        .Historial => ()
+    }
+}
+
+fn terminar(mut t: Turno, cada: i64) {
+    t.pidiendo = false
+    t.siguiente = t.inicio + cada
+}
+
+/// Los temas que se pueden elegir y cómo se llaman.
+pub const TEMAS: [(str, str); 3] = [(TEMA_WINDOWS, "Como Windows"), (TEMA_CLARO, "Claro"), (TEMA_OSCURO, "Oscuro")]
+
+fn proyecto_de(e: pd_formato.Estado, id: str) -> Option<u64> { e.proyectos.find_index({ p => p.id == id }) }
+
+fn App.titulo(a: App) -> str {
+    match a.pantalla {
+        .Procesos => return "Procesos"
+        .Ajustes => return "Ajustes"
+        _ => ()
+    }
+    let .Some(e) = a.modelo.datos else { return "Pi Dashboard" }
+    if a.pantalla is .Detalle { id } && id != pd_formato.PI {
+        return if proyecto_de(e, id) is .Some(i) { e.proyectos[i].nombre.clone() } else { id.clone() }
+    }
+    let modelo = e.equipo.modelo.clone() ?? ""
+    let nombre = e.equipo.nombre.clone() ?? ""
+    if !modelo.is_empty() { modelo } else if !nombre.is_empty() { nombre } else { "Pi Dashboard" }
+}

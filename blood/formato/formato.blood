@@ -1,0 +1,90 @@
+/// El JSON que comparten el agente y la ventana. El contrato está en comun/formato.md.
+///
+/// `.None` es un dato que no se pudo leer y viaja como null. Las listas van siempre, aunque
+/// estén vacías.
+namespace pd_formato
+
+/// Versión del formato. Una respuesta con otra no se debe interpretar.
+pub const VERSION: i64 = 1
+
+/// La entidad del historial que guarda el total del equipo.
+pub const PI: str = "_pi"
+
+/// Agrupa los contenedores que el inventario no conoce.
+pub const SIN_IDENTIFICAR: str = "sin-identificar"
+
+// Estados de un proyecto. Una parte nunca está incompleta.
+pub const ACTIVO: str = "activo"
+pub const APAGADO: str = "apagado"
+pub const INCOMPLETO: str = "incompleto"
+pub const FALLA: str = "falla"
+
+@derive(std.Json)
+pub struct Estado {
+    pub v: i64
+    pub hora: i64
+    pub agente: Agente
+    pub equipo: Equipo
+    pub cpu: Cpu
+    pub ram: Ram
+    pub temperatura: Temperatura
+    pub ventilador_rpm: Option<i64>
+    pub voltaje_bajo: Option<bool>
+    pub discos: Vec<Disco>
+    pub disco_bps: DiscoBps
+    pub red_bps: RedBps
+    pub capacidad: Capacidad
+    pub inventario_s: Option<i64>
+    pub sistema: Sistema
+    pub proyectos: Vec<Proyecto>
+}
+
+@derive(std.Json) pub struct Agente { pub lenguaje: str, pub version: str }
+@derive(std.Json) pub struct Equipo { pub nombre: Option<str>, pub modelo: Option<str>, pub encendido_s: Option<i64>, pub nucleos: Option<i64> }
+@derive(std.Json) pub struct Cpu { pub pct: Option<f64>, pub nucleos_pct: Vec<Option<f64>>, pub mhz: Option<i64>, pub carga: Vec<f64> }
+@derive(std.Json) pub struct Ram { pub total_kb: Option<i64>, pub usada_kb: Option<i64>, pub disponible_kb: Option<i64>, pub swap_usada_kb: Option<i64> }
+@derive(std.Json) pub struct Temperatura { pub cpu_c: Option<f64>, pub nvme_c: Option<f64> }
+@derive(std.Json) pub struct Disco { pub montaje: str, pub total_kb: Option<i64>, pub usado_kb: Option<i64> }
+@derive(std.Json) pub struct DiscoBps { pub lee: Option<i64>, pub escribe: Option<i64> }
+@derive(std.Json) pub struct RedBps { pub recibe: Option<i64>, pub envia: Option<i64> }
+
+@derive(std.Json)
+pub struct Capacidad {
+    pub reserva_kb: Option<i64>
+    pub libre_ahora_kb: Option<i64>
+    pub pico_kb: Option<i64>
+    pub tipico_kb: Option<i64>
+    pub caben: Option<i64>
+    pub limita: Option<str>
+    pub dias_medidos: i64
+}
+
+@derive(std.Json) pub struct Sistema { pub cpu_pct: Option<f64>, pub ram_kb: Option<i64>, pub partes: Vec<Parte> }
+
+@derive(std.Json)
+pub struct Proyecto {
+    pub id: str
+    pub nombre: str
+    pub orden: Option<i64>
+    pub estado: str
+    pub cpu_pct: Option<f64>
+    pub ram_kb: Option<i64>
+    pub cache_kb: Option<i64>
+    pub limite_kb: Option<i64>
+    pub partes: Vec<Parte>
+}
+
+@derive(std.Json) pub struct Parte { pub nombre: str, pub tipo: str, pub estado: str, pub cpu_pct: Option<f64>, pub ram_kb: Option<i64> }
+
+@derive(std.Json) pub struct Procesos { pub v: i64, pub hora: i64, pub procesos: Vec<Proceso> }
+@derive(std.Json) pub struct Proceso { pub pid: i64, pub nombre: str, pub proyecto: Option<str>, pub cpu_pct: Option<f64>, pub ram_kb: i64 }
+
+@derive(std.Json)
+pub struct Historial { pub v: i64, pub entidad: str, pub desde: i64, pub hasta: i64, pub paso_min: i64, pub puntos: Vec<Punto> }
+
+/// Convierte centésimas a un porcentaje del JSON.
+pub fn pct(centesimas: Option<i64>) -> Option<f64> { entre(centesimas, 100.0) }
+
+pub fn entre(v: Option<i64>, n: f64) -> Option<f64> {
+    if v is .Some(x) { .Some(x.to_f64() / n) } else { .None }
+}

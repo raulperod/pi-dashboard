@@ -1,0 +1,99 @@
+namespace pd_ventana
+
+/// Los proyectos como se ven, por su lugar en `e.proyectos`: primero lo que más RAM usa, luego
+/// los que no tienen el dato y al final los apagados.
+pub fn ordenados(e: pd_formato.Estado) -> Vec<u64> {
+    let r: Vec<u64> = [i for i in 0..e.proyectos.len()]
+    r.sort_by_key({ i =>
+        let p = e.proyectos[i]
+        let grupo: u8 = if p.estado == pd_formato.APAGADO { 2 } else if p.ram_kb.is_none() { 1 } else { 0 }
+        (grupo, 0 - (p.ram_kb ?? 0), i)
+    })
+    r
+}
+
+pub struct Segmento { pub id: str, pub orden: Option<i64> = .None, pub ancho: f32 = 0.0 }
+
+pub const SEPARACION: f32 = 2.0
+const ANCHO_MINIMO: f32 = 3.0
+
+/// Reparte el ancho de la barra de RAM. Las partes pequeñas miden al menos `ANCHO_MINIMO` y el
+/// espacio libre absorbe la diferencia, para que la suma sea exacta. La RAM de un proyecto que
+/// no se pudo medir queda dentro de «sistema».
+pub fn segmentos(e: pd_formato.Estado, ancho: f32) -> Vec<Segmento> {
+    let total = e.ram.total_kb ?? 0
+    let .Some(usada) = e.ram.usada_kb else { return [] }
+    let .Some(reserva) = e.capacidad.reserva_kb else { return [] }
+    if total <= 0 { return [] }
+    let r: Vec<Segmento> = []
+    let kb: Vec<i64> = []
+    let sistema = usada
+    for i in ordenados(e) {
+        let p = e.proyectos[i]
+        let suya = p.ram_kb ?? 0
+        if suya > 0 {
+            r.push(Segmento { id: p.id.clone(), orden: p.orden })
+            kb.push(suya)
+            sistema -= suya
+        }
+    }
+    r.push(Segmento { id: "sistema" })
+    kb.push(std.num.max(sistema, 0))
+    let libre = r.len()
+    r.push(Segmento { id: "libre" })
+    kb.push(0)
+    r.push(Segmento { id: "reserva" })
+    kb.push(reserva)
+
+    let util = std.num.max(ancho - SEPARACION * (r.len() - 1).to_f32(), 0.0)
+    let ocupado: f32 = 0.0
+    for i in 0..r.len() {
+        if i == libre { continue }
+        r[i].ancho = std.num.max(ANCHO_MINIMO, (kb[i].to_f64() / total.to_f64()).to_f32() * util)
+        ocupado += r[i].ancho
+    }
+    r[libre].ancho = util - ocupado
+    if r[libre].ancho < ANCHO_MINIMO {
+        // No caben: se encogen todas por igual.
+        r[libre].ancho = std.num.min(ANCHO_MINIMO, util)
+        for i in 0..r.len() { if i != libre { r[i].ancho *= (util - r[libre].ancho) / ocupado } }
+    }
+    r
+}
+
+pub const POR_NOMBRE: u64 = 0
+pub const POR_PROYECTO: u64 = 1
+pub const POR_CPU: u64 = 2
+pub const POR_RAM: u64 = 3
+
+/// Un renglón de la tabla de procesos, con el nombre de su proyecto como se ve.
+pub struct Renglon { pub pid: i64, pub nombre: str, pub proyecto: str, pub cpu: Option<f64>, pub ram: i64 }
+
+pub fn renglones(p: pd_formato.Procesos, e: pd_formato.Estado) -> Vec<Renglon> {
+    let r: Vec<Renglon> = []
+    for x in p.procesos {
+        let proyecto = x.proyecto.clone() ?? ""
+        if proyecto_de(e, proyecto) is .Some(i) { proyecto = e.proyectos[i].nombre.clone() }
+        r.push(Renglon { pid: x.pid, nombre: x.nombre.clone(), proyecto, cpu: x.cpu_pct, ram: x.ram_kb })
+    }
+    r
+}
+
+/// Deja al final los que no tienen el dato, en cualquier sentido. Los empates van por PID.
+pub fn ordenar(mut v: Vec<Renglon>, por: u64, al_reves: bool) {
+    v.sort_by({ a, b =>
+        let falta_a = por == POR_CPU && a.cpu.is_none() || por == POR_PROYECTO && a.proyecto.is_empty()
+        let falta_b = por == POR_CPU && b.cpu.is_none() || por == POR_PROYECTO && b.proyecto.is_empty()
+        if falta_a != falta_b { return if falta_a { .Greater } else { .Less } }
+        let r = match por {
+            POR_NOMBRE => std.text.cmp(std.text.lower(a.nombre), std.text.lower(b.nombre))
+            POR_PROYECTO => std.text.cmp(std.text.lower(a.proyecto), std.text.lower(b.proyecto))
+            POR_CPU => comparar(b.cpu ?? 0.0, a.cpu ?? 0.0)
+            _ => comparar(b.ram.to_f64(), a.ram.to_f64())
+        }
+        if r is .Equal { return comparar(a.pid.to_f64(), b.pid.to_f64()) }
+        if !al_reves { r } else if r is .Less { .Greater } else { .Less }
+    })
+}
+
+fn comparar(a: f64, b: f64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }

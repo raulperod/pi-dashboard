@@ -1,0 +1,22 @@
+{
+  "descripcion": "La Pi no tiene disco NVMe, ventilador ni alarma de voltaje.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/sys/class/hwmon/hwmon1/name": null,
+      "/sys/class/hwmon/hwmon1/temp1_input": null,
+      "/sys/class/hwmon/hwmon3/name": null,
+      "/sys/class/hwmon/hwmon3/fan1_input": null,
+      "/sys/class/hwmon/hwmon4/name": null,
+      "/sys/class/hwmon/hwmon4/in0_lcrit_alarm": null
+    }
+  },
+  "esperado": {
+    "temperatura": {
+      "cpu_c": 52.3,
+      "nvme_c": null
+    },
+    "ventilador_rpm": null,
+    "voltaje_bajo": null
+  }
+}

@@ -1,0 +1,369 @@
+{
+  "descripcion": "Una Pi sana con tres proyectos. Los demás casos parten de este.",
+  "comun": {
+    "archivos": {
+      "/proc/sys/kernel/hostname": "pi-de-prueba\n",
+      "/proc/device-tree/model": "Raspberry Pi 5 Model B Rev 1.0\u0000",
+      "/proc/uptime": "52140.55 200000.10\n",
+      "/proc/loadavg": "0.21 0.14 0.12 1/250 4321\n",
+      "/proc/meminfo": "MemTotal:        8000000 kB\nMemFree:         3000000 kB\nMemAvailable:    6600000 kB\nBuffers:          100000 kB\nCached:          3400000 kB\nSwapTotal:        200000 kB\nSwapFree:         190000 kB\n",
+      "/proc/self/mounts": "proc /proc proc rw,nosuid 0 0\n/dev/nvme0n1p2 / ext4 rw,noatime 0 0\ntmpfs /run tmpfs rw 0 0\n/dev/nvme0n1p1 /boot/firmware vfat rw 0 0\n/dev/nvme0n1p2 /srv ext4 rw,noatime 0 0\n",
+      "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq": "1500000\n",
+      "/sys/class/hwmon/hwmon0/name": "cpu_thermal\n",
+      "/sys/class/hwmon/hwmon0/temp1_input": "52349\n",
+      "/sys/class/hwmon/hwmon1/name": "nvme\n",
+      "/sys/class/hwmon/hwmon1/temp1_input": "49850\n",
+      "/sys/class/hwmon/hwmon2/name": "rp1_adc\n",
+      "/sys/class/hwmon/hwmon2/temp1_input": "60000\n",
+      "/sys/class/hwmon/hwmon3/name": "pwmfan\n",
+      "/sys/class/hwmon/hwmon3/fan1_input": "2266\n",
+      "/sys/class/hwmon/hwmon4/name": "rpi_volt\n",
+      "/sys/class/hwmon/hwmon4/in0_lcrit_alarm": "0\n",
+      "/sys/class/net/eth0/device/uevent": "",
+      "/sys/class/net/wlan0/device/uevent": "",
+      "/sys/block/loop0/size": "100\n",
+      "/sys/block/nvme0n1/size": "500000000\n",
+      "/etc/systemd/system/revistas-hd-v2.service": "",
+      "/etc/systemd/system/revistas-hd-tunel.service": "",
+      "/etc/systemd/system/revistas-hd-respaldo.service": "",
+      "/etc/systemd/system/revistas-hd-respaldo.timer": "",
+      "/etc/systemd/system/revistas-hd.service": "",
+      "/etc/systemd/system/sitio-pruebas-tunel.service": "",
+      "/etc/systemd/system/plantilla@.service": "",
+      "/etc/pi-dashboard/proyectos.json": {
+        "nombres": {
+          "revistas-hd": "revistas",
+          "cursos-aula": "cursos",
+          "sitio-pruebas": "sitio-apps"
+        },
+        "juntar": {},
+        "ocultar": [],
+        "sufijos": []
+      },
+      "/run/pi-dashboard/inventario.json": {
+        "v": 1,
+        "hora": 1798086870,
+        "contenedores": [
+          {
+            "id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "nombre": "sitio-pruebas-base-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": "healthy",
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "2222222222222222222222222222222222222222222222222222222222222222",
+            "nombre": "sitio-pruebas-web-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          }
+        ],
+        "servicios": [
+          {
+            "id": "docker.service",
+            "tipo": "notify",
+            "activo": "active",
+            "sub": "running",
+            "habilitado": "enabled",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/docker.service"
+          },
+          {
+            "id": "media-player.service",
+            "tipo": "simple",
+            "activo": "active",
+            "sub": "running",
+            "habilitado": "enabled",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/media-player.service"
+          }
+        ]
+      },
+      "/sys/fs/cgroup/system.slice/revistas-hd-v2.service/memory.current": "210763776\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-v2.service/memory.stat": "anon 199225344\nfile 9437184\nkernel 1052672\nsock 0\ninactive_file 6291456\nactive_file 3145728\nslab_reclaimable 1048576\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-v2.service/memory.max": "536870912\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-tunel.service/memory.current": "12582912\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-tunel.service/memory.stat": "anon 10481664\nfile 1048576\nkernel 4096\nsock 0\ninactive_file 1048576\nactive_file 0\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-tunel.service/memory.max": "max\n",
+      "/sys/fs/cgroup/system.slice/sitio-pruebas-tunel.service/memory.current": "11534336\n",
+      "/sys/fs/cgroup/system.slice/sitio-pruebas-tunel.service/memory.stat": "anon 10416128\nfile 0\nkernel 4096\nsock 65536\ninactive_file 0\nactive_file 0\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/system.slice/sitio-pruebas-tunel.service/memory.max": "max\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-1111111111111111111111111111111111111111111111111111111111111111.scope/memory.current": "63963136\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-1111111111111111111111111111111111111111111111111111111111111111.scope/memory.stat": "anon 52424704\nfile 10485760\nkernel 4096\nsock 0\ninactive_file 8388608\nactive_file 2097152\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-1111111111111111111111111111111111111111111111111111111111111111.scope/memory.max": "max\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-2222222222222222222222222222222222222222222222222222222222222222.scope/memory.current": "22020096\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-2222222222222222222222222222222222222222222222222222222222222222.scope/memory.stat": "anon 20901888\nfile 0\nkernel 4096\nsock 65536\ninactive_file 0\nactive_file 0\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-2222222222222222222222222222222222222222222222222222222222222222.scope/memory.max": "max\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/media-player.service/memory.current": "7340032\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/media-player.service/memory.stat": "anon 6221824\nfile 0\nkernel 4096\nsock 65536\ninactive_file 0\nactive_file 0\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/media-player.service/memory.max": "max\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/docker.service/memory.current": "95420416\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/docker.service/memory.stat": "anon 92270592\nfile 2097152\nkernel 4096\nsock 0\ninactive_file 1048576\nactive_file 1048576\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/docker.service/memory.max": "max\n"
+    },
+    "systemctl": {
+      "revistas-hd-v2.service": "Type=simple\nResult=success\nControlGroup=/system.slice/revistas-hd-v2.service\nId=revistas-hd-v2.service\nLoadState=loaded\nActiveState=active\nSubState=running\nFragmentPath=/etc/systemd/system/revistas-hd-v2.service\nUnitFileState=enabled\n",
+      "revistas-hd-tunel.service": "Type=simple\nResult=success\nControlGroup=/system.slice/revistas-hd-tunel.service\nId=revistas-hd-tunel.service\nLoadState=loaded\nActiveState=active\nSubState=running\nFragmentPath=/etc/systemd/system/revistas-hd-tunel.service\nUnitFileState=enabled\n",
+      "revistas-hd-respaldo.service": "Type=oneshot\nResult=success\nControlGroup=\nId=revistas-hd-respaldo.service\nLoadState=loaded\nActiveState=inactive\nSubState=dead\nFragmentPath=/etc/systemd/system/revistas-hd-respaldo.service\nUnitFileState=static\n",
+      "revistas-hd.service": "Type=simple\nResult=success\nControlGroup=\nId=revistas-hd.service\nLoadState=loaded\nActiveState=inactive\nSubState=dead\nFragmentPath=/etc/systemd/system/revistas-hd.service\nUnitFileState=disabled\n",
+      "sitio-pruebas-tunel.service": "Type=simple\nResult=success\nControlGroup=/system.slice/sitio-pruebas-tunel.service\nId=sitio-pruebas-tunel.service\nLoadState=loaded\nActiveState=active\nSubState=running\nFragmentPath=/etc/systemd/system/sitio-pruebas-tunel.service\nUnitFileState=enabled\n"
+    },
+    "discos": [
+      {
+        "montaje": "/",
+        "total_kb": 240000000,
+        "libre_kb": 170000000
+      },
+      {
+        "montaje": "/srv",
+        "total_kb": 240000000,
+        "libre_kb": 170000000
+      },
+      {
+        "montaje": "/boot/firmware",
+        "total_kb": 500000,
+        "libre_kb": 400000
+      }
+    ]
+  },
+  "antes": {
+    "ms": 0,
+    "hora": 1798086872,
+    "archivos": {
+      "/proc/stat": "cpu  1000 0 500 100000 100 0 20 0 50 0\ncpu0 250 0 125 25000 25 0 5 0 50 0\ncpu1 250 0 125 25000 25 0 5 0 0 0\ncpu2 250 0 125 25000 25 0 5 0 0 0\ncpu3 250 0 125 25000 25 0 5 0 0 0\nintr 123456 0 0\nctxt 987654\nbtime 1798034734\n",
+      "/proc/diskstats": "   7       0 loop0 9 0 9999 1 9 0 9999 1 0 1 1\n 259       0 nvme0n1 100 0 8000 50 200 0 16000 60 0 100 110\n 259       1 nvme0n1p1 10 0 800 5 0 0 0 0 0 10 10\n 259       2 nvme0n1p2 90 0 7200 45 200 0 16000 60 0 90 100\n",
+      "/sys/class/net/eth0/statistics/rx_bytes": "1000000\n",
+      "/sys/class/net/eth0/statistics/tx_bytes": "2000000\n",
+      "/sys/class/net/wlan0/statistics/rx_bytes": "5000\n",
+      "/sys/class/net/wlan0/statistics/tx_bytes": "6000\n",
+      "/sys/class/net/tailscale0/statistics/rx_bytes": "7000000\n",
+      "/sys/class/net/tailscale0/statistics/tx_bytes": "7000000\n",
+      "/sys/class/net/lo/statistics/rx_bytes": "1000\n",
+      "/sys/class/net/lo/statistics/tx_bytes": "1000\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-v2.service/cpu.stat": "usage_usec 900000\nuser_usec 675000\nsystem_usec 225000\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-tunel.service/cpu.stat": "usage_usec 50000\nuser_usec 37500\nsystem_usec 12500\n",
+      "/sys/fs/cgroup/system.slice/sitio-pruebas-tunel.service/cpu.stat": "usage_usec 60000\nuser_usec 45000\nsystem_usec 15000\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-1111111111111111111111111111111111111111111111111111111111111111.scope/cpu.stat": "usage_usec 700000\nuser_usec 525000\nsystem_usec 175000\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-2222222222222222222222222222222222222222222222222222222222222222.scope/cpu.stat": "usage_usec 300000\nuser_usec 225000\nsystem_usec 75000\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/media-player.service/cpu.stat": "usage_usec 20000\nuser_usec 15000\nsystem_usec 5000\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/docker.service/cpu.stat": "usage_usec 5000000\nuser_usec 3750000\nsystem_usec 1250000\n"
+    }
+  },
+  "despues": {
+    "ms": 2000,
+    "hora": 1798086874,
+    "archivos": {
+      "/proc/stat": "cpu  1010 0 505 100780 104 0 21 0 60 0\ncpu0 253 0 127 25194 26 0 5 0 60 0\ncpu1 252 0 126 25196 26 0 5 0 0 0\ncpu2 254 0 126 25193 26 0 6 0 0 0\ncpu3 251 0 126 25197 26 0 5 0 0 0\nintr 123456 0 0\nctxt 987654\nbtime 1798034734\n",
+      "/proc/diskstats": "   7       0 loop0 9 0 9999 1 9 0 10239 1 0 1 1\n 259       0 nvme0n1 100 0 8000 50 200 0 16048 60 0 100 110\n 259       1 nvme0n1p1 10 0 800 5 0 0 0 0 0 10 10\n 259       2 nvme0n1p2 90 0 7200 45 200 0 16048 60 0 90 100\n",
+      "/sys/class/net/eth0/statistics/rx_bytes": "1004096\n",
+      "/sys/class/net/eth0/statistics/tx_bytes": "2010240\n",
+      "/sys/class/net/wlan0/statistics/rx_bytes": "5000\n",
+      "/sys/class/net/wlan0/statistics/tx_bytes": "6000\n",
+      "/sys/class/net/tailscale0/statistics/rx_bytes": "7999999\n",
+      "/sys/class/net/tailscale0/statistics/tx_bytes": "7999999\n",
+      "/sys/class/net/lo/statistics/rx_bytes": "9999\n",
+      "/sys/class/net/lo/statistics/tx_bytes": "9999\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-v2.service/cpu.stat": "usage_usec 916000\nuser_usec 687000\nsystem_usec 229000\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-tunel.service/cpu.stat": "usage_usec 50000\nuser_usec 37500\nsystem_usec 12500\n",
+      "/sys/fs/cgroup/system.slice/sitio-pruebas-tunel.service/cpu.stat": "usage_usec 60000\nuser_usec 45000\nsystem_usec 15000\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-1111111111111111111111111111111111111111111111111111111111111111.scope/cpu.stat": "usage_usec 708000\nuser_usec 531000\nsystem_usec 177000\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-2222222222222222222222222222222222222222222222222222222222222222.scope/cpu.stat": "usage_usec 304000\nuser_usec 228000\nsystem_usec 76000\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/media-player.service/cpu.stat": "usage_usec 20000\nuser_usec 15000\nsystem_usec 5000\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/docker.service/cpu.stat": "usage_usec 5008000\nuser_usec 3756000\nsystem_usec 1252000\n"
+    }
+  },
+  "historial": [
+    {
+      "entidad": "_pi",
+      "desde_min": 29957000,
+      "minutos": 11000,
+      "cpu_max": 10.0,
+      "ram_max_kb": 2400000
+    },
+    {
+      "entidad": "revistas-hd",
+      "desde_min": 29957000,
+      "minutos": 11000,
+      "cpu_max": 2.0,
+      "ram_max_kb": 200000
+    }
+  ],
+  "esperado": {
+    "v": 1,
+    "hora": 1798086874,
+    "equipo": {
+      "nombre": "pi-de-prueba",
+      "modelo": "Raspberry Pi 5",
+      "encendido_s": 52140,
+      "nucleos": 4
+    },
+    "cpu": {
+      "pct": 2.0,
+      "nucleos_pct": [
+        2.5,
+        1.5,
+        3.0,
+        1.0
+      ],
+      "mhz": 1500,
+      "carga": [
+        0.21,
+        0.14,
+        0.12
+      ]
+    },
+    "ram": {
+      "total_kb": 8000000,
+      "usada_kb": 1400000,
+      "disponible_kb": 6600000,
+      "swap_usada_kb": 10000
+    },
+    "temperatura": {
+      "cpu_c": 52.3,
+      "nvme_c": 49.9
+    },
+    "ventilador_rpm": 2266,
+    "voltaje_bajo": false,
+    "discos": [
+      {
+        "montaje": "/",
+        "total_kb": 240000000,
+        "usado_kb": 70000000
+      }
+    ],
+    "disco_bps": {
+      "lee": 0,
+      "escribe": 12288
+    },
+    "red_bps": {
+      "recibe": 2048,
+      "envia": 5120
+    },
+    "capacidad": {
+      "reserva_kb": 1600000,
+      "libre_ahora_kb": 5000000,
+      "pico_kb": 2400000,
+      "tipico_kb": 200000,
+      "caben": 20,
+      "limita": "ram",
+      "dias_medidos": 7
+    },
+    "inventario_s": 4,
+    "sistema": {
+      "cpu_pct": 1.65,
+      "ram_kb": 1107136,
+      "partes": [
+        {
+          "nombre": "docker.service",
+          "tipo": "usuario",
+          "estado": "activo",
+          "cpu_pct": 0.1,
+          "ram_kb": 90112
+        }
+      ]
+    },
+    "proyectos": [
+      {
+        "id": "media-player",
+        "nombre": "media-player",
+        "orden": 2,
+        "estado": "activo",
+        "cpu_pct": 0,
+        "ram_kb": 6144,
+        "cache_kb": 0,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "media-player.service",
+            "tipo": "usuario",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 6144
+          }
+        ]
+      },
+      {
+        "id": "revistas-hd",
+        "nombre": "revistas",
+        "orden": 1,
+        "estado": "activo",
+        "cpu_pct": 0.2,
+        "ram_kb": 204800,
+        "cache_kb": 11264,
+        "limite_kb": 524288,
+        "partes": [
+          {
+            "nombre": "revistas-hd-respaldo.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "revistas-hd-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          },
+          {
+            "nombre": "revistas-hd-v2.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0.2,
+            "ram_kb": 194560
+          },
+          {
+            "nombre": "revistas-hd.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      },
+      {
+        "id": "sitio-pruebas",
+        "nombre": "sitio-apps",
+        "orden": 3,
+        "estado": "activo",
+        "cpu_pct": 0.15,
+        "ram_kb": 81920,
+        "cache_kb": 10240,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "sitio-pruebas-base-1",
+            "tipo": "docker",
+            "estado": "activo",
+            "cpu_pct": 0.1,
+            "ram_kb": 51200
+          },
+          {
+            "nombre": "sitio-pruebas-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          },
+          {
+            "nombre": "sitio-pruebas-web-1",
+            "tipo": "docker",
+            "estado": "activo",
+            "cpu_pct": 0.05,
+            "ram_kb": 20480
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,658 @@
+{
+  "registro": [
+    {
+      "nombre": "Un proyecto en un minuto normal",
+      "entrada": {
+        "minuto": 29968114,
+        "entidad": 1,
+        "temp_c": 52.3,
+        "cpu_pct": 0.2,
+        "cpu_max_pct": 3.1,
+        "ram_kb": 194560,
+        "ram_max_kb": 201000,
+        "lecturas": 30
+      },
+      "esperado": "f2 46 c9 01 01 00 0b 02 14 00 36 01 00 f8 02 00 28 11 03 00 1e 00 00 00"
+    },
+    {
+      "nombre": "Un minuto sin ningún dato",
+      "entrada": {
+        "minuto": 29968114,
+        "entidad": 0,
+        "temp_c": null,
+        "cpu_pct": null,
+        "cpu_max_pct": null,
+        "ram_kb": null,
+        "ram_max_kb": null,
+        "lecturas": 30
+      },
+      "esperado": "f2 46 c9 01 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff 1e 00 00 00"
+    },
+    {
+      "nombre": "Valores grandes",
+      "entrada": {
+        "minuto": 29968114,
+        "entidad": 300,
+        "temp_c": 85.0,
+        "cpu_pct": 100.0,
+        "cpu_max_pct": 100.0,
+        "ram_kb": 8255696,
+        "ram_max_kb": 8255696,
+        "lecturas": 30
+      },
+      "esperado": "f2 46 c9 01 2c 01 52 03 10 27 10 27 d0 f8 7d 00 d0 f8 7d 00 1e 00 00 00"
+    }
+  ],
+  "minuto": [
+    {
+      "nombre": "El promedio usa solo las lecturas con dato y redondea la mitad hacia arriba",
+      "entrada": {
+        "minuto": 29968114,
+        "entidad": 2,
+        "lecturas": [
+          {
+            "cpu_pct": null,
+            "ram_kb": 100000,
+            "temp_c": 50.1
+          },
+          {
+            "cpu_pct": 1.0,
+            "ram_kb": 100001,
+            "temp_c": null
+          },
+          {
+            "cpu_pct": 2.01,
+            "ram_kb": 100001,
+            "temp_c": 52.3
+          }
+        ]
+      },
+      "esperado": "f2 46 c9 01 02 00 0b 02 97 00 c9 00 a1 86 01 00 a1 86 01 00 03 00 00 00"
+    },
+    {
+      "nombre": "Ninguna lectura trae dato",
+      "entrada": {
+        "minuto": 29968114,
+        "entidad": 2,
+        "lecturas": [
+          {
+            "cpu_pct": null,
+            "ram_kb": null,
+            "temp_c": null
+          },
+          {
+            "cpu_pct": null,
+            "ram_kb": null,
+            "temp_c": null
+          }
+        ]
+      },
+      "esperado": "f2 46 c9 01 02 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff 02 00 00 00"
+    }
+  ],
+  "archivo": [
+    {
+      "nombre": "50 bytes: dos registros y uno cortado, que se descarta",
+      "entrada": "f2 46 c9 01 00 00 0b 02 d2 00 f4 01 c0 5c 15 00 60 e3 16 00 1e 00 00 00 f2 46 c9 01 01 00 0b 02 14 00 36 01 00 f8 02 00 28 11 03 00 1e 00 00 00 f3 46",
+      "esperado": {
+        "bytes": 48,
+        "minutos": [
+          29968114,
+          29968114
+        ]
+      }
+    },
+    {"nombre": "Un archivo con menos de un registro queda vacío", "entrada": "f2 46 c9", "esperado": {"bytes": 0, "minutos": []}},
+    {"nombre": "Un archivo vacío", "entrada": "", "esperado": {"bytes": 0, "minutos": []}},
+    {"nombre": "Un registro con un bit cambiado, 728 días adelante, y otro en ceros: se ignoran sin tocar el archivo", "entrada": "f2 46 d9 01 01 00 0b 02 14 00 36 01 00 f8 02 00 28 11 03 00 1e 00 00 00 f2 46 c9 01 01 00 0b 02 14 00 36 01 00 f8 02 00 28 11 03 00 1e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00", "esperado": {"bytes": 72, "minutos": [29968114]}}
+  ],
+  "consulta": [
+    {
+      "nombre": "24 horas: 720 puntos de 2 minutos",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [
+          {
+            "entidad": 0,
+            "desde_min": 29966674,
+            "minutos": 1440,
+            "cpu_pct": 2.0,
+            "cpu_max_pct": 5.0,
+            "ram_kb": 1400000,
+            "ram_max_kb": 1500000,
+            "temp_c": 52.3,
+            "lecturas": 30
+          }
+        ],
+        "consulta": "entidad=_pi&desde=1798000440&hasta=1798086840"
+      },
+      "esperado": {
+        "codigo": 200,
+        "desde": 1798000440,
+        "hasta": 1798086840,
+        "paso_min": 2,
+        "cantidad": 720,
+        "primero": [
+          1798000440,
+          2.0,
+          5.0,
+          1400000,
+          1500000,
+          52.3
+        ],
+        "ultimo": [
+          1798086720,
+          2.0,
+          5.0,
+          1400000,
+          1500000,
+          52.3
+        ]
+      }
+    },
+    {
+      "nombre": "Un hueco de una hora se omite",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [
+          {
+            "entidad": 0,
+            "desde_min": 29966674,
+            "minutos": 60,
+            "cpu_pct": 2.0,
+            "cpu_max_pct": 5.0,
+            "ram_kb": 1400000,
+            "ram_max_kb": 1500000,
+            "temp_c": 52.3,
+            "lecturas": 30
+          },
+          {
+            "entidad": 0,
+            "desde_min": 29966794,
+            "minutos": 60,
+            "cpu_pct": 2.0,
+            "cpu_max_pct": 5.0,
+            "ram_kb": 1400000,
+            "ram_max_kb": 1500000,
+            "temp_c": 52.3,
+            "lecturas": 30
+          }
+        ],
+        "consulta": "entidad=_pi&desde=1798000440&hasta=1798011240"
+      },
+      "esperado": {
+        "codigo": 200,
+        "desde": 1798000440,
+        "hasta": 1798011240,
+        "paso_min": 1,
+        "cantidad": 120,
+        "primero": [
+          1798000440,
+          2.0,
+          5.0,
+          1400000,
+          1500000,
+          52.3
+        ],
+        "ultimo": [
+          1798011180,
+          2.0,
+          5.0,
+          1400000,
+          1500000,
+          52.3
+        ]
+      }
+    },
+    {
+      "nombre": "El promedio se pondera por lecturas y se redondea la mitad hacia arriba",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [
+          {
+            "entidad": 0,
+            "desde_min": 29966674,
+            "minutos": 1,
+            "cpu_pct": 0.1,
+            "cpu_max_pct": 3.0,
+            "ram_kb": 100001,
+            "ram_max_kb": 100500,
+            "temp_c": 50.1,
+            "lecturas": 30
+          },
+          {
+            "entidad": 0,
+            "desde_min": 29966675,
+            "minutos": 1,
+            "cpu_pct": 0.12,
+            "cpu_max_pct": 2.0,
+            "ram_kb": 100003,
+            "ram_max_kb": 100900,
+            "temp_c": 52.3,
+            "lecturas": 10
+          }
+        ],
+        "consulta": "entidad=_pi&desde=1798000440&hasta=1798086840"
+      },
+      "esperado": {
+        "codigo": 200,
+        "desde": 1798000440,
+        "hasta": 1798086840,
+        "paso_min": 2,
+        "puntos": [
+          [
+            1798000440,
+            0.11,
+            3.0,
+            100002,
+            100900,
+            52.3
+          ]
+        ]
+      }
+    },
+    {
+      "nombre": "Un registro sin dato no cuenta en el promedio, y un grupo sin ningún dato va en null",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [
+          {
+            "entidad": 0,
+            "desde_min": 29966674,
+            "minutos": 1,
+            "cpu_pct": null,
+            "cpu_max_pct": null,
+            "ram_kb": 100000,
+            "ram_max_kb": 100000,
+            "temp_c": null,
+            "lecturas": 30
+          },
+          {
+            "entidad": 0,
+            "desde_min": 29966675,
+            "minutos": 1,
+            "cpu_pct": 1.0,
+            "cpu_max_pct": 2.0,
+            "ram_kb": 100000,
+            "ram_max_kb": 100000,
+            "temp_c": 50.0,
+            "lecturas": 10
+          },
+          {
+            "entidad": 0,
+            "desde_min": 29966676,
+            "minutos": 2,
+            "cpu_pct": null,
+            "cpu_max_pct": null,
+            "ram_kb": null,
+            "ram_max_kb": null,
+            "temp_c": null,
+            "lecturas": 30
+          }
+        ],
+        "consulta": "entidad=_pi&desde=1798000440&hasta=1798086840"
+      },
+      "esperado": {
+        "codigo": 200,
+        "desde": 1798000440,
+        "hasta": 1798086840,
+        "paso_min": 2,
+        "puntos": [
+          [
+            1798000440,
+            1.0,
+            2.0,
+            100000,
+            100000,
+            50.0
+          ],
+          [
+            1798000560,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "nombre": "Solo la entidad pedida",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [
+          {
+            "entidad": 0,
+            "desde_min": 29966674,
+            "minutos": 3,
+            "cpu_pct": 2.0,
+            "cpu_max_pct": 5.0,
+            "ram_kb": 1400000,
+            "ram_max_kb": 1500000,
+            "temp_c": 52.3,
+            "lecturas": 30
+          },
+          {
+            "entidad": 1,
+            "desde_min": 29966674,
+            "minutos": 2,
+            "cpu_pct": 0.5,
+            "cpu_max_pct": 1.0,
+            "ram_kb": 200000,
+            "ram_max_kb": 210000,
+            "temp_c": 52.3,
+            "lecturas": 30
+          }
+        ],
+        "consulta": "entidad=revistas-hd&desde=1798000440&hasta=1798000620"
+      },
+      "esperado": {
+        "codigo": 200,
+        "desde": 1798000440,
+        "hasta": 1798000620,
+        "paso_min": 1,
+        "puntos": [
+          [
+            1798000440,
+            0.5,
+            1.0,
+            200000,
+            210000,
+            52.3
+          ],
+          [
+            1798000500,
+            0.5,
+            1.0,
+            200000,
+            210000,
+            52.3
+          ]
+        ]
+      }
+    },
+    {
+      "nombre": "desde baja al minuto y hasta sube; el minuto de hasta no entra",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [
+          {
+            "entidad": 0,
+            "desde_min": 29966673,
+            "minutos": 5,
+            "cpu_pct": 2.0,
+            "cpu_max_pct": 5.0,
+            "ram_kb": 1400000,
+            "ram_max_kb": 1500000,
+            "temp_c": 52.3,
+            "lecturas": 30
+          }
+        ],
+        "consulta": "entidad=_pi&desde=1798000499&hasta=1798000501"
+      },
+      "esperado": {
+        "codigo": 200,
+        "desde": 1798000440,
+        "hasta": 1798000560,
+        "paso_min": 1,
+        "puntos": [
+          [
+            1798000440,
+            2.0,
+            5.0,
+            1400000,
+            1500000,
+            52.3
+          ],
+          [
+            1798000500,
+            2.0,
+            5.0,
+            1400000,
+            1500000,
+            52.3
+          ]
+        ]
+      }
+    },
+    {
+      "nombre": "721 minutos ya no caben de uno en uno",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [
+          {
+            "entidad": 0,
+            "desde_min": 29966674,
+            "minutos": 721,
+            "cpu_pct": 2.0,
+            "cpu_max_pct": 5.0,
+            "ram_kb": 1400000,
+            "ram_max_kb": 1500000,
+            "temp_c": 52.3,
+            "lecturas": 30
+          }
+        ],
+        "consulta": "entidad=_pi&desde=1798000440&hasta=1798043700"
+      },
+      "esperado": {
+        "codigo": 200,
+        "desde": 1798000440,
+        "hasta": 1798043700,
+        "paso_min": 2,
+        "cantidad": 361,
+        "primero": [
+          1798000440,
+          2.0,
+          5.0,
+          1400000,
+          1500000,
+          52.3
+        ],
+        "ultimo": [
+          1798043640,
+          2.0,
+          5.0,
+          1400000,
+          1500000,
+          52.3
+        ]
+      }
+    },
+    {
+      "nombre": "Más de 30 días se recorta moviendo desde",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [
+          {
+            "entidad": 0,
+            "desde_min": 29966674,
+            "minutos": 1440,
+            "cpu_pct": 2.0,
+            "cpu_max_pct": 5.0,
+            "ram_kb": 1400000,
+            "ram_max_kb": 1500000,
+            "temp_c": 52.3,
+            "lecturas": 30
+          }
+        ],
+        "consulta": "entidad=_pi&desde=1794630840&hasta=1798086840"
+      },
+      "esperado": {
+        "codigo": 200,
+        "desde": 1795494840,
+        "hasta": 1798086840,
+        "paso_min": 60,
+        "cantidad": 24,
+        "primero": [
+          1798000440,
+          2.0,
+          5.0,
+          1400000,
+          1500000,
+          52.3
+        ],
+        "ultimo": [
+          1798083240,
+          2.0,
+          5.0,
+          1400000,
+          1500000,
+          52.3
+        ]
+      }
+    },
+    {
+      "nombre": "Una entidad conocida sin registros en el rango",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [
+          {
+            "entidad": 0,
+            "desde_min": 29966674,
+            "minutos": 10,
+            "cpu_pct": 2.0,
+            "cpu_max_pct": 5.0,
+            "ram_kb": 1400000,
+            "ram_max_kb": 1500000,
+            "temp_c": 52.3,
+            "lecturas": 30
+          }
+        ],
+        "consulta": "entidad=revistas-hd&desde=1798000440&hasta=1798086840"
+      },
+      "esperado": {
+        "codigo": 200,
+        "desde": 1798000440,
+        "hasta": 1798086840,
+        "paso_min": 2,
+        "puntos": []
+      }
+    },
+    {
+      "nombre": "Entidad desconocida",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [],
+        "consulta": "entidad=nadie&desde=1798000440&hasta=1798086840"
+      },
+      "esperado": {
+        "codigo": 404
+      }
+    },
+    {
+      "nombre": "Fechas al revés",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [],
+        "consulta": "entidad=_pi&desde=1798086840&hasta=1798000440"
+      },
+      "esperado": {
+        "codigo": 400
+      }
+    },
+    {
+      "nombre": "Fechas iguales",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [],
+        "consulta": "entidad=_pi&desde=1798000450&hasta=1798000450"
+      },
+      "esperado": {
+        "codigo": 400
+      }
+    },
+    {
+      "nombre": "Una fecha que no es un número",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [],
+        "consulta": "entidad=_pi&desde=ayer&hasta=1798086840"
+      },
+      "esperado": {
+        "codigo": 400
+      }
+    },
+    {
+      "nombre": "Falta una fecha",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [],
+        "consulta": "entidad=_pi&desde=1798000440"
+      },
+      "esperado": {
+        "codigo": 400
+      }
+    },
+    {
+      "nombre": "Falta la entidad",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [],
+        "consulta": "desde=1798000440&hasta=1798086840"
+      },
+      "esperado": {
+        "codigo": 400
+      }
+    },
+    {
+      "nombre": "Con fechas inválidas no se revisa la entidad",
+      "entrada": {
+        "entidades": [
+          "_pi",
+          "revistas-hd"
+        ],
+        "registros": [],
+        "consulta": "entidad=nadie&desde=1798086840&hasta=1798000440"
+      },
+      "esperado": {
+        "codigo": 400
+      }
+    }
+  ]
+}

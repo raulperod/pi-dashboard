@@ -1,0 +1,79 @@
+namespace pd_agente
+
+/// Por qué no se leyó algo.
+@derive(Copy, Eq, Show)
+pub enum Falta { NoExiste, Ilegible }
+
+pub struct SinRespuesta { pub que: str }
+
+@derive(Copy)
+pub struct Espacio { pub total_kb: i64, pub libre_kb: i64 }
+
+/// De donde sale todo lo que el agente lee. En la Pi es el sistema; en las pruebas, un caso
+/// de comun/casos.
+pub service Fuente {
+    fn leer(ruta: str) -> std.bytes.Bytes fails { Falta };
+    /// Los nombres de una carpeta, en orden.
+    fn lista(carpeta: str) -> Vec<str> fails { Falta };
+    /// Lo que dice «systemctl show» de cada servicio, en el mismo orden.
+    fn systemctl(servicios: Vec<str>) -> Vec<str> fails { SinRespuesta };
+    fn disco(montaje: str) -> Espacio fails { Falta };
+}
+
+/// Un archivo sin espacios ni bytes nulos al final; `.None` si no se puede leer.
+fn texto(ruta: str) -> Option<str> needs { Fuente } {
+    let b = try { Fuente.leer(ruta)? } catch { _ => return .None }
+    let n = b.len()
+    while n > 0 && (b.view_of()[n - 1] == 0 || b.view_of()[n - 1] == ' ' || b.view_of()[n - 1] == '\n') { n -= 1 }
+    b.truncate(n)
+    .Some(b.into_str_lossy())
+}
+
+/// Un archivo como texto, con lo que no sea UTF-8 cambiado; vacío si no se puede leer.
+fn renglones(ruta: str) -> Vec<str> needs { Fuente } fails { Falta } {
+    std.text.lines(Fuente.leer(ruta)?.into_str_lossy())
+}
+
+fn numero(ruta: str) -> Option<i64> needs { Fuente } {
+    if texto(ruta) is .Some(t) { a_numero(t) } else { .None }
+}
+
+fn a_numero(t: str) -> Option<i64> { (try std.num.parse_i64(t)).ok() }
+
+/// Un archivo de renglones «nombre valor», como memory.stat o meminfo.
+pub struct Campos { b: std.bytes.Bytes }
+
+fn campos(ruta: str) -> Option<Campos> needs { Fuente } {
+    if (try Fuente.leer(ruta)) is .Ok(b) { .Some(Campos { b: b.clone() }) } else { .None }
+}
+
+/// El valor de un nombre, que puede terminar en dos puntos.
+fn Campos.dato(c: Campos, nombre: str) -> Option<i64> {
+    let b = c.b.view_of()
+    let i: u64 = 0
+    while i < b.len() {
+        let fin = i
+        while fin < b.len() && b[fin] != '\n' { fin += 1 }
+        let j = i + nombre.len()
+        if j < fin && b[i..j].eq(std.bytes.of_str(nombre)) {
+            if b[j] == ':' { j += 1 }
+            if j < fin && es_blanco(b[j]) {
+                while j < fin && es_blanco(b[j]) { j += 1 }
+                let k = j
+                while k < fin && !es_blanco(b[k]) { k += 1 }
+                return a_numero(std.text.from_utf8_lossy(b[j..k]))
+            }
+        }
+        i = fin + 1
+    }
+    .None
+}
+
+priv fn es_blanco(c: u8) -> bool { c == ' ' || c == '\t' }
+
+/// Reparte la salida de «systemctl show»: un bloque por servicio.
+fn separar_servicios(salida: str, cuantos: u64) -> Vec<str> fails { SinRespuesta } {
+    let bloques = salida.trim().split("\n\n")
+    if bloques.len() != cuantos { fail SinRespuesta { que: "systemctl contestó por ${bloques.len()} servicios y se preguntó por $cuantos" } }
+    bloques
+}

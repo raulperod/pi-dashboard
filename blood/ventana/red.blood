@@ -1,0 +1,50 @@
+namespace pd_ventana
+
+/// Lo que espera cada tipo de pedido, para que uno lento no detenga a los demás.
+const EN_ESPERA: u64 = 16
+
+/// Manda lo que toca preguntar. Si algo no cabe, se vuelve a pedir en un momento: si no, se
+/// quedaría esperando para siempre una respuesta que nadie va a dar.
+fn enviar(mut a: App, ahora: Momento, estado: std.sync.Channel<Pedido>, procesos: std.sync.Channel<Pedido>, historial: std.sync.Channel<Pedido>) {
+    for p in move a.pedir(ahora) {
+        let de = p.de
+        let cupo = match de {
+            .Estado => std.sync.Channel.try_send(estado, move p).is_ok()
+            .Procesos => std.sync.Channel.try_send(procesos, move p).is_ok()
+            .Historial => std.sync.Channel.try_send(historial, move p).is_ok()
+        }
+        if !cupo { a.no_cupo(de) }
+    }
+}
+
+/// Espera un pedido. De los que haya, toma el más nuevo: los demás son de una dirección, un
+/// rango o una pantalla que ya no se ven.
+fn siguiente(pedidos: std.sync.Channel<Pedido>) -> Option<Pedido> needs { std.tasks.Tasks } {
+    let p = try { std.sync.Channel.recv(pedidos)? } catch { _ => return .None }
+    loop {
+        match std.sync.Channel.try_recv(pedidos) {
+            .Ok(otro) => p = move otro
+            .Err(_) => break
+        }
+    }
+    .Some(move p)
+}
+
+/// Contesta los pedidos hasta que se cancele la tarea.
+fn atender_red(pedidos: std.sync.Channel<Pedido>, respuestas: std.sync.Channel<Respuesta>) needs { http.Client, std.tasks.Tasks } {
+    loop {
+        let .Some(p) = siguiente(pedidos) else { return }
+        let r = Respuesta { de: p.de, vuelta: p.vuelta, dato: preguntar(p) }
+        if std.sync.Channel.send(respuestas, move r).is_err() { return }
+    }
+}
+
+fn preguntar(p: Pedido) -> Dato needs { http.Client } {
+    try {
+        match p.de {
+            .Estado => Dato.Estado(pedir_estado(p.agente)?)
+            .Procesos => Dato.Procesos(pedir_procesos(p.agente)?)
+            .Historial => Dato.Historial(pedir_historial(p.agente, p.entidad, p.desde, p.hasta)?)
+        }
+    } catch { f => Dato.Nada(move f) }
+}

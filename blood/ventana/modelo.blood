@@ -1,0 +1,92 @@
+namespace pd_ventana
+
+/// Cada cuántos segundos se piden los datos, y cada cuántos si no hay conexión.
+pub const CADA_CUANTO: i64 = 2
+pub const SIN_CONEXION_CADA: i64 = 5
+const FALLAS_SEGUIDAS: i64 = 3
+pub const SEGUNDOS_EN_VIVO: i64 = 60
+
+/// «Sistema y otros», que el agente no guarda aparte.
+pub const SISTEMA: str = "_sistema"
+
+@derive(Copy, Eq, Show)
+pub enum Conexion { Conectando, EnLinea, SinConexion }
+
+pub fn Conexion.texto(c: Conexion) -> str {
+    match c {
+        .Conectando => "Conectando…"
+        .EnLinea => "En línea"
+        .SinConexion => "Sin conexión"
+    }
+}
+
+/// El consumo en un momento. `.None` es un dato que falta.
+@derive(Copy)
+pub struct Muestra {
+    pub hora: i64
+    pub cpu: Option<f64> = .None
+    pub ram: Option<i64> = .None
+    pub temperatura: Option<f64> = .None
+}
+
+struct Instante { hora: i64, datos: Map<str, Muestra> }
+
+/// Lo que la ventana sabe de la Pi. Las horas `ahora` son las de la PC, en segundos.
+pub struct Modelo {
+    pub datos: Option<pd_formato.Estado> = .None
+    /// Por qué falló la última petición.
+    pub problema: str = ""
+    recibido: i64 = 0
+    ahora: i64 = 0
+    fallas: i64 = 0
+    recientes: Vec<Instante> = []
+}
+
+pub fn Modelo.recibir(mut m: Modelo, move e: pd_formato.Estado, ahora: i64) {
+    m.ahora = ahora
+    m.recibido = ahora
+    m.fallas = 0
+    m.problema = ""
+    m.anotar(e)
+    m.datos = .Some(move e)
+}
+
+pub fn Modelo.fallar(mut m: Modelo, problema: str, ahora: i64) {
+    m.ahora = ahora
+    m.fallas += 1
+    m.problema = problema.clone()
+}
+
+fn Modelo.anotar(mut m: Modelo, e: pd_formato.Estado) {
+    if m.recientes.len() > 0 {
+        let ultima = m.recientes[m.recientes.len() - 1].hora
+        if e.hora == ultima { return }
+        if e.hora < ultima { m.recientes = [] }
+    }
+    let datos: Map<str, Muestra> = Map.new()
+    datos.insert(pd_formato.PI.clone(), Muestra { hora: e.hora, cpu: e.cpu.pct, ram: e.ram.usada_kb, temperatura: e.temperatura.cpu_c })
+    datos.insert(SISTEMA.clone(), Muestra { hora: e.hora, cpu: e.sistema.cpu_pct, ram: e.sistema.ram_kb })
+    for p in e.proyectos { datos.insert(p.id.clone(), Muestra { hora: e.hora, cpu: p.cpu_pct, ram: p.ram_kb }) }
+    m.recientes.push(Instante { hora: e.hora, datos })
+    let desde = e.hora - SEGUNDOS_EN_VIVO
+    m.recientes.retain({ x => x.hora >= desde })
+}
+
+/// Las lecturas del último minuto de la Pi o de un proyecto, con la hora de la Pi. Si faltaron
+/// lecturas, se nota en las horas.
+pub fn Modelo.ultimas(m: Modelo, id: str) -> Vec<Muestra> {
+    [x.datos.lookup_str(id) ?? Muestra { hora: x.hora } for x in m.recientes]
+}
+
+pub fn Modelo.conexion(m: Modelo) -> Conexion {
+    if m.fallas >= FALLAS_SEGUIDAS { .SinConexion } else if m.datos.is_none() { .Conectando } else { .EnLinea }
+}
+
+/// Cuántos segundos faltan para volver a pedir los datos.
+pub fn Modelo.espera(m: Modelo) -> i64 { if m.conexion() == .SinConexion { SIN_CONEXION_CADA } else { CADA_CUANTO } }
+
+/// Si los datos que se ven ya son viejos.
+pub fn Modelo.atenuado(m: Modelo) -> bool { m.conexion() == .SinConexion && m.datos.is_some() }
+
+/// La edad de los datos, si no hay conexión.
+pub fn Modelo.edad(m: Modelo) -> str { if m.atenuado() { "datos de ${hace_cuanto(m.ahora - m.recibido)}" } else { "" } }

@@ -1,0 +1,76 @@
+{
+  "descripcion": "Un contenedor suelto con política de reinicio sí es un proyecto, con su nombre.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": {
+        "contenedores": [
+          {
+            "id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "nombre": "sitio-pruebas-base-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": "healthy",
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "2222222222222222222222222222222222222222222222222222222222222222",
+            "nombre": "jellyfin",
+            "grupo": null,
+            "estado": "running",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "always"
+          }
+        ]
+      }
+    }
+  },
+  "esperado": {
+    "sistema": {
+      "cpu_pct": 1.65,
+      "ram_kb": 1107136,
+      "partes": [
+        {
+          "nombre": "docker.service",
+          "tipo": "usuario",
+          "estado": "activo",
+          "cpu_pct": 0.1,
+          "ram_kb": 90112
+        }
+      ]
+    },
+    "proyectos": [
+      {
+        "id": "jellyfin",
+        "estado": "activo",
+        "cpu_pct": 0.05,
+        "ram_kb": 20480,
+        "partes": [
+          {
+            "nombre": "jellyfin",
+            "tipo": "docker",
+            "estado": "activo",
+            "cpu_pct": 0.05,
+            "ram_kb": 20480
+          }
+        ]
+      },
+      {
+        "id": "media-player"
+      },
+      {
+        "id": "revistas-hd"
+      },
+      {
+        "id": "sitio-pruebas",
+        "ram_kb": 61440
+      }
+    ]
+  }
+}

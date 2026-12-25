@@ -1,0 +1,58 @@
+namespace pd_agente
+
+const TARDA_NS: u64 = 1_800_000_000
+const PASO_NS: u64 = 2_000_000_000
+
+/// Una Pi que escribe 1 MB por segundo en su disco, con un systemctl que tarda 1.8 segundos.
+layer Fuente.Lenta: Fuente needs { std.sim.ClockCtrl } {
+    fn leer(ruta: str) -> std.bytes.Bytes fails { Falta } {
+        if ruta != "/proc/diskstats" { fail Falta.NoExiste }
+        let sectores = std.sim.ClockCtrl.peek_ns() / 1_000_000 * 2 // 1024 bytes cada ms
+        let b = std.bytes.Bytes.new()
+        b.push_str(" 259 0 nvme0n1 0 0 0 0 0 0 $sectores 0 0 0 0\n")
+        b
+    }
+
+    fn lista(carpeta: str) -> Vec<str> fails { Falta } {
+        if carpeta == "/sys/block" { return ["nvme0n1"] }
+        if carpeta == CARPETA_UNIDADES { return ["web.service"] }
+        fail Falta.NoExiste
+    }
+
+    fn systemctl(_servicios: Vec<str>) -> Vec<str> fails { SinRespuesta } {
+        std.sim.ClockCtrl.advance(TARDA_NS)
+        ["Id=web.service\nLoadState=loaded\nFragmentPath=/etc/systemd/system/web.service\nActiveState=active\nSubState=running\nControlGroup=\n"]
+    }
+
+    fn disco(_montaje: str) -> Espacio fails { Falta } { fail Falta.NoExiste }
+}
+
+test "cada lectura consulta, mide y guarda cuando toca" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let (h, _) = Historial.abrir(t.path(), HORA)
+        let c = Central.nueva(Lector.nuevo(move h, "prueba"))
+        provide { std.sim.SimClockStore() } {
+            provide { std.sim.SimClock, std.sys.Stdio.Null, Fuente.Lenta } {
+                std.sim.ClockCtrl.set_mono(1_000_000_000)
+                std.sim.ClockCtrl.set_wall_base(HORA * 1_000_000_000)
+                c.guardado = ms_ahora()
+                let consultas: Vec<u64> = []
+                let primer_guardado: i64 = 0
+                for i in 1..200 {
+                    let antes = std.sim.ClockCtrl.peek_ns()
+                    trabajar(mut c)
+                    if std.sim.ClockCtrl.peek_ns() > antes && consultas.len() < 4 { consultas.push(i) }
+                    // Lo que tarda systemctl no debe contarse como más consumo.
+                    let e = std.json.decode<pd_formato.Estado>(c.ultimo ?? "")?
+                    std.r#test.assert_eq("lectura $i", e.disco_bps.escribe ?? -1, if i == 1 { -1 } else { 1_024_000 })
+                    if primer_guardado == 0 && !en_carpeta(t.path()).is_empty() { primer_guardado = ms_ahora() }
+                    std.sim.ClockCtrl.advance(PASO_NS)
+                }
+                std.r#test.assert_eq("consulta una de cada 5", consultas, [1, 6, 11, 16])
+                std.r#test.assert_eq("guarda a los 5 minutos: $primer_guardado ms", primer_guardado >= 301_000 && primer_guardado < 306_000, true)
+            }
+        }
+    }
+}

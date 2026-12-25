@@ -1,0 +1,243 @@
+namespace pd_ventana
+
+// Lo que miden las columnas de números, iguales en las filas y en sus partes.
+const COLUMNA_CPU: f32 = 72.0
+const COLUMNA_RAM: f32 = 80.0
+const COLUMNA_FLECHA: f32 = 26.0
+const MARGEN_DERECHO: f32 = 12.0
+
+pub const TITULO: str = "Pi Dashboard (Blood)"
+
+pub fn dibujar(_ventana: ui.app.Main, a: App, mut v: ui.View<Msg>) {
+    let p = Paleta { anillo: a.enfocado, ..paleta(a.oscuro()) }
+    let m = a.margen()
+    if a.puede_volver() { v.key(.Escape, ui.Mods {}, .Volver) }
+    let fondo = v.style(ui.Style { bg: .Some(p.fondo) })
+    v.col("raiz", ui.Box { h: .Fill, style: fondo, pad: ui.Insets { top: 20.0 } }) { mut v =>
+        v.col("arriba", ui.Box { pad: ui.Insets.xy(m, 0.0) }) { mut v => encabezado(mut v, a, p) }
+        alto(mut v, "e1", 14.0)
+        let apagado = a.modelo.atenuado() && a.pantalla != .Ajustes
+        let st = v.style(ui.Style { opacity: if apagado { p.atenuado } else { 1.0 } })
+        v.col("cuerpo", ui.Box { h: .Fill, style: st }) { mut v =>
+            if a.pantalla == .Ajustes { ajustes(mut v, a, p) } else if a.modelo.datos is .Some(e) {
+                match a.pantalla {
+                    .Principal => principal(mut v, a, e, p)
+                    .Procesos => procesos(mut v, a, e, p)
+                    .Detalle { id } => detalle(mut v, a, e, id, p)
+                    .Ajustes => ()
+                }
+            }
+        }
+    }
+}
+
+fn encabezado(mut v: ui.View<Msg>, a: App, p: Paleta) {
+    let edad = a.modelo.edad()
+    // En una ventana angosta el estado largo va en su propio renglón.
+    let abajo = a.angosta() && !edad.is_empty()
+    let titulo = a.titulo()
+    v.row("encabezado", ui.Box { align: .Center, min_h: 32.0 }) { mut v =>
+        if a.puede_volver() {
+            let cabe = v.measure_text(titulo, letra(16.0, true)) < a.ancho - 2.0 * a.margen() - 300.0
+            let st = pulsable(mut v, "volver", p, ui.Insets { top: 4.0, bottom: 4.0, right: 10.0 })
+            v.row("volver", ui.Box { w: if cabe { .Hug } else { .Fill }, align: .Center, style: st }) { mut v =>
+                v.on_click(.Volver)
+                v.describe(0, "Volver")
+                flecha(mut v, "flecha", .Izquierda, p.secundario)
+                ancho(mut v, "a", 6.0)
+                if cabe { texto(mut v, "titulo", titulo, 16.0, p.texto, true) } else { corto(mut v, "titulo", titulo, 16.0, p.texto, true) }
+            }
+            if cabe { resto(mut v, "r") }
+        } else {
+            corto(mut v, "titulo", titulo, 16.0, p.texto, true)
+        }
+        ancho(mut v, "a1", 12.0)
+        if a.hay_agente() && !abajo { conexion(mut v, a, edad, p) }
+        if a.pantalla == .Principal {
+            ancho(mut v, "a2", 16.0)
+            boton(mut v, "procesos", "Procesos", false, p, .Ir { a: .Procesos })
+            ancho(mut v, "a3", 8.0)
+            boton(mut v, "ajustes", "Ajustes", false, p, .Ir { a: .Ajustes })
+        }
+    }
+    if abajo && a.hay_agente() {
+        alto(mut v, "e1", 6.0)
+        conexion(mut v, a, edad, p)
+    }
+    if !a.modelo.problema.is_empty() && a.modelo.conexion() != .EnLinea && a.hay_agente() {
+        alto(mut v, "e2", 6.0)
+        parrafo(mut v, "problema", oracion(a.modelo.problema), 13.0, p.secundario)
+    }
+}
+
+fn conexion(mut v: ui.View<Msg>, a: App, edad: str, p: Paleta) {
+    let c = a.modelo.conexion()
+    let tono = match c {
+        .EnLinea => p.bien
+        .SinConexion => p.aviso
+        .Conectando => p.sistema
+    }
+    v.row("conexion", ui.Box { w: .Hug, align: .Center }) { mut v =>
+        cuadro(mut v, "punto", .Fixed { pt: 8.0 }, .Fixed { pt: 8.0 }, tono, 4.0)
+        ancho(mut v, "a", 6.0)
+        texto(mut v, "estado", if edad.is_empty() { c.texto() } else { "${c.texto()} · $edad" }, 13.0, p.secundario)
+    }
+}
+
+fn App.ancho_mini(a: App) -> f32 { if a.angosta() { 90.0 } else { 200.0 } }
+
+fn principal(mut v: ui.View<Msg>, a: App, e: pd_formato.Estado, p: Paleta) {
+    v.row("zona", a.caja_zona()) { mut v =>
+        v.scroll(a.clave_lista(), a.caja_lista()) { mut v =>
+            let lados = ui.Insets.xy(AIRE, 0.0)
+            let cuales = avisos(e)
+            if !cuales.is_empty() {
+                v.col("avisos", ui.Box { pad: ui.Insets { left: AIRE, right: AIRE, top: 4.0, bottom: 8.0 }, gap: 4.0 }) { mut v =>
+                    for i in 0..cuales.len() {
+                        let st = v.style(ui.Style { color: .Some(p.aviso), font: letra(13.0, false) })
+                        v.item_styled(i, "⚠ ${cuales[i]}", st)
+                    }
+                }
+            }
+            resumen(mut v, e, p)
+            alto(mut v, "e2", 10.0)
+            v.col("ram", ui.Box { pad: lados }) { mut v =>
+                barra(mut v, a, e, p)
+                alto(mut v, "e", 8.0)
+                parrafo(mut v, "caben", caben(e.capacidad), 13.0, p.secundario)
+            }
+            alto(mut v, "e3", 16.0)
+            v.row("titulos", ui.Box { pad: lados }) { mut v =>
+                resto(mut v, "r")
+                let st = v.style(ui.Style { color: .Some(p.secundario), font: letra(12.0, false) })
+                v.text_box("mini", "CPU, 60 s", .Fixed { pt: a.ancho_mini() }, .Fixed { pt: alto_de(12.0) }, st)
+                titulos(mut v, p)
+            }
+            alto(mut v, "e4", 6.0)
+            let sistema = pd_formato.Proyecto {
+                id: SISTEMA.clone(), nombre: "Sistema y otros", orden: .None, estado: pd_formato.ACTIVO.clone(), cpu_pct: e.sistema.cpu_pct, ram_kb: e.sistema.ram_kb
+                cache_kb: .None, limite_kb: .None, partes: e.sistema.partes.clone()
+            }
+            let puesto = false
+            for i in ordenados(e) {
+                let x = e.proyectos[i]
+                if x.estado == pd_formato.APAGADO && !puesto {
+                    fila(mut v, a, sistema, p)
+                    puesto = true
+                }
+                fila(mut v, a, x, p)
+            }
+            if !puesto { fila(mut v, a, sistema, p) }
+            alto(mut v, "e5", 20.0)
+        }
+        desplazamiento(mut v, a, p)
+    }
+}
+
+/// Dice qué es cada columna de números.
+fn titulos(mut v: ui.View<Msg>, p: Paleta) {
+    numero(mut v, "titulo-cpu", "CPU", COLUMNA_CPU, 12.0, p.secundario)
+    numero(mut v, "titulo-ram", "RAM", COLUMNA_RAM, 12.0, p.secundario)
+    ancho(mut v, "orilla", MARGEN_DERECHO)
+}
+
+fn resumen(mut v: ui.View<Msg>, e: pd_formato.Estado, p: Paleta) {
+    let pi: Pantalla = .Detalle { id: pd_formato.PI.clone() }
+    let aire = ui.Insets.xy(AIRE, 4.0)
+    v.row("resumen", ui.Box { align: .End }) { mut v =>
+        let st = pulsable(mut v, "libre", p, aire)
+        v.col("libre", ui.Box { w: .Hug, style: st }) { mut v =>
+            v.on_click(.Ir { a: pi.clone() })
+            v.describe(0, "Ver el detalle de la RAM")
+            texto(mut v, "que", "RAM libre para proyectos nuevos", 13.0, p.secundario)
+            texto(mut v, "cuanta", kb(e.capacidad.libre_ahora_kb), 32.0, p.texto, true)
+        }
+        resto(mut v, "r")
+        let st2 = pulsable(mut v, "ahora", p, aire)
+        v.col("ahora", ui.Box { w: .Hug, style: st2, gap: 2.0, align: .End }) { mut v =>
+            v.on_click(.Ir { a: pi.clone() })
+            v.describe(0, "Ver el detalle de la CPU y la temperatura")
+            texto(mut v, "cpu", "CPU ${porcentaje(e.cpu.pct)}", 14.0, p.texto)
+            texto(mut v, "temperatura", temperatura(e.temperatura.cpu_c), 14.0, p.texto)
+        }
+    }
+}
+
+fn barra(mut v: ui.View<Msg>, a: App, e: pd_formato.Estado, p: Paleta) {
+    v.row("barra", ui.Box { gap: SEPARACION, h: .Fixed { pt: 28.0 } }) { mut v =>
+        for s in segmentos(e, a.ancho - 2.0 * a.margen()) {
+            let radio = std.num.min(3.0, s.ancho / 2.0)
+            let st = match s.id {
+                "libre" => ui.Style { border: .Some(p.linea), border_w: 1.0, radius: radio }
+                "reserva" => ui.Style { bg: .Some(p.tenue), radius: radio }
+                _ => ui.Style { bg: .Some(p.de_proyecto(s.orden)), radius: radio }
+            }
+            let id = v.style(st)
+            v.rect(s.id, ui.Box { w: .Fixed { pt: s.ancho }, h: .Fill, style: id })
+        }
+    }
+}
+
+fn fila(mut v: ui.View<Msg>, a: App, x: pd_formato.Proyecto, p: Paleta) {
+    let abierta = a.abiertas.contains(x.id)
+    v.col("proyecto ${x.id}", ui.Box { pad: ui.Insets.xy(AIRE, 0.0) }) { mut v =>
+        separador(mut v, p)
+        v.row("fila", ui.Box { align: .Center, h: .Fixed { pt: 46.0 } }) { mut v =>
+            if x.partes.is_empty() { ancho(mut v, "sin-partes", COLUMNA_FLECHA) } else {
+                let st = pulsable(mut v, "partes", p, ui.Insets.zero())
+                v.row("partes", ui.Box { w: .Fixed { pt: COLUMNA_FLECHA }, h: .Fill, align: .Center, justify: .Center, style: st }) { mut v =>
+                    v.on_click(.Partes { id: x.id.clone() })
+                    v.describe(0, if abierta { "Ocultar las partes de ${x.nombre}" } else { "Ver las partes de ${x.nombre}" })
+                    flecha(mut v, "flecha", if abierta { .Abajo } else { .Derecha }, p.secundario)
+                }
+            }
+            // «Sistema y otros» no guarda historial, así que no tiene detalle.
+            if x.id == SISTEMA { v.row("datos", ui.Box { h: .Fill, align: .Center }) { mut v => datos_de_fila(mut v, a, x, p) } } else {
+                let st = pulsable(mut v, "datos", p, ui.Insets.zero())
+                v.row("datos", ui.Box { h: .Fill, align: .Center, style: st }) { mut v =>
+                    v.on_click(.Ir { a: .Detalle { id: x.id.clone() } })
+                    v.describe(0, "Ver el detalle de ${x.nombre}")
+                    datos_de_fila(mut v, a, x, p)
+                }
+            }
+        }
+        if abierta {
+            for i in 0..x.partes.len() { parte(mut v, i, x.partes[i], COLUMNA_FLECHA + 24.0, false, p) }
+            alto(mut v, "e", 6.0)
+        }
+    }
+}
+
+fn datos_de_fila(mut v: ui.View<Msg>, a: App, x: pd_formato.Proyecto, p: Paleta) {
+    let apagado = x.estado == pd_formato.APAGADO
+    let tinta = if apagado { p.secundario } else { p.texto }
+    ancho(mut v, "a1", 4.0)
+    cuadro(mut v, "marca", .Fixed { pt: 10.0 }, .Fixed { pt: 10.0 }, if apagado { p.tenue } else { p.de_proyecto(x.orden) }, 2.0)
+    ancho(mut v, "a2", 10.0)
+    v.col("quien", ui.Box {}) { mut v =>
+        corto(mut v, "nombre", x.nombre, 14.0, tinta)
+        let (estado, tono) = p.de_estado(x.estado)
+        if !estado.is_empty() { corto(mut v, "estado", estado, 12.0, tono) }
+    }
+    ancho(mut v, "a3", 16.0)
+    if apagado { ancho(mut v, "mini", a.ancho_mini()) } else { minigrafica(mut v, "mini", a.modelo.ultimas(x.id), a.ancho_mini(), 24.0, p.secundario) }
+    numero(mut v, "cpu", if apagado { "" } else { porcentaje(x.cpu_pct) }, COLUMNA_CPU, 14.0, tinta)
+    numero(mut v, "ram", if apagado { "" } else { kb(x.ram_kb) }, COLUMNA_RAM, 14.0, tinta)
+    ancho(mut v, "orilla", MARGEN_DERECHO)
+}
+
+/// Un renglón de una parte. `con_estado` dice también cuando está activa.
+fn parte(mut v: ui.View<Msg>, i: u64, x: pd_formato.Parte, sangria: f32, con_estado: bool, p: Paleta) {
+    let apagada = x.estado == pd_formato.APAGADO
+    let (estado, tono) = p.de_estado(x.estado)
+    let dice = if estado.is_empty() && con_estado { x.estado.clone() } else { estado.clone() }
+    v.row_ix(i, ui.Box { align: .Center, h: .Fixed { pt: 28.0 } }) { mut v =>
+        ancho(mut v, "a1", sangria)
+        corto(mut v, "nombre", x.nombre, 13.0, p.secundario)
+        ancho(mut v, "a2", 12.0)
+        if !dice.is_empty() { texto(mut v, "estado", dice, 12.0, tono) }
+        numero(mut v, "cpu", if apagada { "" } else { porcentaje(x.cpu_pct) }, COLUMNA_CPU, 13.0, p.secundario)
+        numero(mut v, "ram", if apagada { "" } else { kb(x.ram_kb) }, COLUMNA_RAM, 13.0, p.secundario)
+        ancho(mut v, "orilla", MARGEN_DERECHO)
+    }
+}

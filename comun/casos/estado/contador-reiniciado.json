@@ -1,0 +1,25 @@
+{
+  "descripcion": "El servicio se reinició entre las dos lecturas y su contador empezó de nuevo.",
+  "base": "normal",
+  "despues": {
+    "archivos": {
+      "/sys/fs/cgroup/system.slice/revistas-hd-v2.service/cpu.stat": "usage_usec 16000\nuser_usec 12000\nsystem_usec 4000\n"
+    }
+  },
+  "esperado": {
+    "proyectos": [
+      {
+        "id": "media-player"
+      },
+      {
+        "id": "revistas-hd",
+        "estado": "activo",
+        "cpu_pct": 0.2,
+        "ram_kb": 204800
+      },
+      {
+        "id": "sitio-pruebas"
+      }
+    ]
+  }
+}

@@ -1,0 +1,198 @@
+namespace pd_ventana
+
+/// Un punto de una gráfica. Sin `maximo`, `valor` es una sola medida y no un promedio.
+@derive(Copy)
+pub struct Lectura { pub hora: i64, pub valor: Option<f64> = .None, pub maximo: Option<f64> = .None }
+
+@derive(Copy, Eq)
+pub enum Medida { Cpu, Ram, Temperatura }
+
+pub fn Medida.titulo(m: Medida) -> str {
+    match m {
+        .Cpu => "CPU"
+        .Ram => "RAM"
+        .Temperatura => "Temperatura"
+    }
+}
+
+pub fn Medida.escribir(m: Medida, v: Option<f64>) -> str {
+    match m {
+        .Cpu => porcentaje(v)
+        .Ram => kb(if v is .Some(x) { .Some(x.to_i64()) } else { .None })
+        .Temperatura => temperatura(v)
+    }
+}
+
+/// Lo que dice una orilla de la gráfica.
+fn Medida.orilla(m: Medida, v: f64) -> str { if m == .Cpu { "${v.to_i64()} %" } else { m.escribir(.Some(v)) } }
+
+/// Una gráfica del detalle.
+pub struct Grafica {
+    pub medida: Medida
+    /// Vacío si no se sabe.
+    pub ahora: str = ""
+    pub de_la_pi: bool = false
+    pub orden: Option<i64> = .None
+    pub lecturas: Vec<Lectura> = []
+    pub desde: i64 = 0
+    pub hasta: i64 = 0
+    /// Un hueco de más segundos corta la línea.
+    pub corte: i64 = 0
+    pub piso: f64 = 0.0
+    pub tope: f64 = 1.0
+    /// La temperatura guardada es solo el máximo.
+    pub solo_maximo: bool = false
+}
+
+/// Cuántos segundos sin datos cortan la línea del último minuto.
+const LECTURA_PERDIDA: i64 = 5
+const PASOS_DE_UN_HUECO: i64 = 3
+
+/// Los tramos seguidos, donde no falta un dato ni hay un hueco: del primero al último, sin
+/// incluir este.
+pub fn tramos(v: Vec<Lectura>, corte: i64) -> Vec<(u64, u64)> {
+    let r: Vec<(u64, u64)> = []
+    let inicio: Option<u64> = .None
+    for i in 0..v.len() {
+        let hay = v[i].valor.is_some()
+        if inicio is .Some(j) && (!hay || v[i].hora - v[i - 1].hora > corte) {
+            r.push((j, i))
+            inicio = .None
+        }
+        if hay && inicio.is_none() { inicio = .Some(i) }
+    }
+    if inicio is .Some(j) { r.push((j, v.len())) }
+    r
+}
+
+/// El primer valor cómodo que alcanza.
+pub fn tope_cpu(maximo: f64) -> f64 {
+    let topes: [f64; 6] = [1.0, 2.0, 5.0, 10.0, 25.0, 50.0]
+    for t in topes { if maximo <= t { return t } }
+    100.0
+}
+
+/// Lo mismo en kB: 1, 2, 5, 10… MB y luego GB.
+pub fn tope_ram(maximo: f64) -> f64 {
+    let unidades: [f64; 2] = [1024.0, 1048576.0]
+    let topes: [f64; 9] = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0]
+    for u in unidades { for t in topes { if maximo <= t * u { return t * u } } }
+    maximo
+}
+
+/// Va de 30 a 90 °C y crece de 10 en 10 si hace falta.
+pub fn escala_temperatura(minimo: f64, maximo: f64) -> (f64, f64) {
+    (std.f64.min(30.0, (minimo / 10.0).floor() * 10.0), std.f64.max(90.0, (maximo / 10.0).ceil() * 10.0))
+}
+
+/// Lo menor y lo mayor de lo que se va a dibujar.
+pub fn extremos(v: Vec<Lectura>) -> Option<(f64, f64)> {
+    let r: Option<(f64, f64)> = .None
+    for x in v {
+        let .Some(bajo) = x.valor else { continue }
+        let alto = std.f64.max(bajo, x.maximo ?? bajo)
+        r = .Some(if r is .Some(e) { (std.f64.min(e.0, bajo), std.f64.max(e.1, alto)) } else { (bajo, alto) })
+    }
+    r
+}
+
+/// El texto de la lectura de una hora, si hay.
+pub fn Grafica.leer(g: Grafica, hora: i64) -> Option<str> {
+    for x in g.lecturas {
+        if x.hora != hora || x.valor.is_none() { continue }
+        let valor = g.medida.escribir(x.valor)
+        if g.solo_maximo { return .Some("máximo $valor") }
+        return .Some(if x.maximo.is_some() { "promedio $valor · máximo ${g.medida.escribir(x.maximo)}" } else { valor })
+    }
+    .None
+}
+
+fn en_f64(v: Option<i64>) -> Option<f64> { if v is .Some(x) { .Some(x.to_f64()) } else { .None } }
+
+fn abarcar(mut g: Grafica, h: pd_formato.Historial) {
+    g.desde = h.desde
+    g.hasta = h.hasta
+    g.corte = h.paso_min * 60 * PASOS_DE_UN_HUECO
+}
+
+/// Las gráficas del detalle: CPU, RAM y, si es la Pi, la temperatura.
+pub fn App.graficas(a: App) -> Vec<Grafica> {
+    let .Some(e) = a.modelo.datos else { return [] }
+    let .Detalle { id } = a.pantalla else { return [] }
+    let es_pi = id == pd_formato.PI
+    let cpu = Grafica { medida: .Cpu, desde: e.hora - SEGUNDOS_EN_VIVO, hasta: e.hora, corte: LECTURA_PERDIDA }
+    let ram = Grafica { medida: .Ram, desde: cpu.desde, hasta: cpu.hasta, corte: cpu.corte }
+    let temp = Grafica { medida: .Temperatura, desde: cpu.desde, hasta: cpu.hasta, corte: cpu.corte, piso: 30.0, tope: 90.0 }
+    if RANGOS[a.detalle.rango].segundos == 0 {
+        for x in a.modelo.ultimas(id) {
+            cpu.lecturas.push(Lectura { hora: x.hora, valor: x.cpu })
+            ram.lecturas.push(Lectura { hora: x.hora, valor: en_f64(x.ram) })
+            temp.lecturas.push(Lectura { hora: x.hora, valor: x.temperatura })
+        }
+    } else if a.detalle.datos is .Some(h) {
+        temp.solo_maximo = true
+        abarcar(mut cpu, h)
+        abarcar(mut ram, h)
+        abarcar(mut temp, h)
+        for x in h.puntos {
+            cpu.lecturas.push(Lectura { hora: x.hora, valor: x.cpu_pct, maximo: x.cpu_max })
+            ram.lecturas.push(Lectura { hora: x.hora, valor: en_f64(x.ram_kb), maximo: en_f64(x.ram_max_kb) })
+            temp.lecturas.push(Lectura { hora: x.hora, valor: x.temperatura })
+        }
+    }
+    let alto_cpu = if extremos(cpu.lecturas) is .Some(x) { x.1 } else { 0.0 }
+    let alto_ram = if extremos(ram.lecturas) is .Some(x) { x.1 } else { 0.0 }
+    cpu.tope = tope_cpu(alto_cpu)
+    ram.tope = tope_ram(alto_ram)
+    if !es_pi {
+        if proyecto_de(e, id) is .Some(i) {
+            let p = e.proyectos[i]
+            cpu.orden = p.orden
+            ram.orden = p.orden
+            cpu.ahora = porcentaje(p.cpu_pct)
+            ram.ahora = kb(p.ram_kb)
+        }
+        return [cpu, ram]
+    }
+    cpu.de_la_pi = true
+    ram.de_la_pi = true
+    temp.de_la_pi = true
+    cpu.ahora = porcentaje(e.cpu.pct)
+    ram.ahora = kb(e.ram.usada_kb)
+    temp.ahora = temperatura(e.temperatura.cpu_c)
+    let total = (e.ram.total_kb ?? 0).to_f64()
+    if total > 0.0 && total >= alto_ram { ram.tope = total }
+    if extremos(temp.lecturas) is .Some(x) {
+        let (piso, tope) = escala_temperatura(x.0, x.1)
+        temp.piso = piso
+        temp.tope = tope
+    }
+    [cpu, ram, temp]
+}
+
+/// La hora de la lectura más cercana a esa parte del ancho de la gráfica.
+fn Grafica.lectura_cercana(g: Grafica, parte: f32) -> Option<i64> {
+    let hora = g.desde + (parte.to_f64() * (g.hasta - g.desde).to_f64()).to_i64()
+    let r: Option<i64> = .None
+    let cerca: i64 = 0
+    for x in g.lecturas {
+        let d = if x.hora > hora { x.hora - hora } else { hora - x.hora }
+        if x.valor.is_some() && (r.is_none() || d < cerca) {
+            r = .Some(x.hora)
+            cerca = d
+        }
+    }
+    r
+}
+
+const MESES: [str; 12] = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+
+/// Escribe la hora de una lectura en la hora de aquí.
+pub fn App.texto_hora(a: App, hora: i64) -> str {
+    let t = std.time.at_offset(std.time.Timestamp { ns: std.num.clamp(hora, 0, 1 << 33) * 1_000_000_000 }, a.desfase)
+    let largo = RANGOS[a.detalle.rango].segundos
+    if largo == 0 { return std.time.format_civil(t, "%H:%M:%S") }
+    let corta = std.time.format_civil(t, "%H:%M")
+    if largo <= 86400 { return corta }
+    "${t.date.day.to_u64()} ${MESES[t.date.month.to_u64() - 1]} $corta"
+}

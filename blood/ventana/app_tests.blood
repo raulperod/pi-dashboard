@@ -1,0 +1,369 @@
+namespace pd_ventana
+
+const AGENTE: str = "100.64.0.1:8141"
+
+/// Una Pi parecida a la de verdad, con datos inventados.
+pub fn ejemplo() -> pd_formato.Estado needs { std.sys.Fs } fails { pd_casos.Malo } {
+    pd_casos.convertir<pd_formato.Estado>(pd_casos.seccion("ventana", "ejemplo")?[0].entrada)?
+}
+
+/// La misma Pi cuando casi nada se pudo leer.
+pub fn nulos() -> pd_formato.Estado needs { std.sys.Fs } fails { pd_casos.Malo } {
+    let e = ejemplo()?
+    let v = estado_vacio(e.hora)
+    v.cpu.nucleos_pct = [.None, .None]
+    v.discos.push(pd_formato.Disco { montaje: "/", total_kb: .None, usado_kb: .None })
+    v.sistema.partes = e.sistema.partes.clone()
+    v.proyectos = e.proyectos.clone()
+    v.proyectos[3].cpu_pct = .None
+    v.proyectos[3].ram_kb = .None
+    v.proyectos[3].orden = .None
+    v
+}
+
+/// Veinte proyectos con nombres largos.
+pub fn muchos() -> pd_formato.Estado needs { std.sys.Fs } fails { pd_casos.Malo } {
+    let e = ejemplo()?
+    for i in 0..14 {
+        let x = e.proyectos[1 + i % 4].clone()
+        x.id = "${x.id}${std.text.repeat("-otro", i + 1)}"
+        x.nombre = "${x.id}-con-un-nombre-muy-largo-que-no-cabe-en-la-fila"
+        x.orden = .Some(9 + i.to_i64())
+        e.proyectos.push(move x)
+    }
+    e
+}
+
+pub fn conectada() -> App { App.nueva(Config { direccion: AGENTE, tema: TEMA_CLARO.clone() }, "") }
+
+fn momento(s: u64) -> Momento { Momento { ms: s.to_i64() * 1000, hora: AHORA + s.to_i64() } }
+
+/// Contesta lo que la ventana pide y dice qué pidió.
+fn atender(mut a: App, ahora: Momento, contestar: (Pedido) -> Dato) -> Vec<str> {
+    let r: Vec<str> = []
+    for p in a.pedir(ahora) {
+        r.push(match p.de {
+            .Estado => "estado"
+            .Procesos => "procesos"
+            .Historial => "${p.entidad} ${p.hasta - p.desde}"
+        })
+        a.llego(Respuesta { de: p.de, vuelta: p.vuelta, dato: contestar(p) }, ahora)
+    }
+    r
+}
+
+pub fn historial_de(p: Pedido) -> pd_formato.Historial {
+    let paso = std.num.max((p.hasta - p.desde) / 60 / 720, 1)
+    let h = pd_formato.Historial { v: 1, entidad: p.entidad.clone(), desde: p.desde / 60 * 60, hasta: p.hasta, paso_min: paso, puntos: [] }
+    let t = h.desde
+    while t < h.hasta {
+        h.puntos.push(pd_formato.Punto { hora: t, cpu_pct: .Some(2.0), cpu_max: .Some(9.4), ram_kb: .Some(105472), ram_max_kb: .Some(215040), temperatura: .Some(55.0) })
+        t += paso * 60
+    }
+    h
+}
+
+/// Un agente que siempre contesta bien.
+fn bien(e: pd_formato.Estado, p: Pedido) -> Dato {
+    match p.de {
+        .Estado => .Estado(e.clone())
+        .Procesos => .Procesos(pd_formato.Procesos { v: 1, hora: e.hora, procesos: [] })
+        .Historial => .Historial(historial_de(p))
+    }
+}
+
+fn mal(_p: Pedido) -> Dato { .Nada(.Otra { que: "no contesta" }) }
+
+fn sin_historial(e: pd_formato.Estado, p: Pedido) -> Dato { if p.de == .Historial { mal(p) } else { bien(e, p) } }
+
+fn detalle_de(id: str) -> Msg { .Ir { a: .Detalle { id: id.clone() } } }
+
+test "pide los datos cada 2 segundos, y cada 5 si no hay conexión" {
+    provide { std.sys.Host } {
+        let e = ejemplo()?
+        let a = conectada()
+        assert a.pedir(momento(0)).len() == 1
+        // Mientras no contesten, no pide otra vez.
+        assert a.pedir(momento(4)).is_empty()
+        let vuelta = a.turno.vuelta
+        a.llego(Respuesta { de: .Estado, vuelta, dato: .Estado(e.clone()) }, momento(1))
+        assert a.modelo.conexion() == .EnLinea
+        assert a.pedir(Momento { ms: 1999, hora: AHORA }).is_empty()
+        for s in 1..4 { igual(std.text.join(atender(mut a, momento(s * 2), mal), " "), "estado") }
+        assert a.modelo.conexion() == .SinConexion
+        assert a.pedir(momento(10)).is_empty()
+        assert a.pedir(momento(11)).len() == 1
+    }
+}
+
+test "sin dirección no pide nada y no hay a dónde volver" {
+    let a = App.nueva(Config {}, "la configuración guardada está dañada")
+    assert a.pantalla == .Ajustes && a.pedir(momento(0)).is_empty()
+    igual(a.error_config, "La configuración guardada está dañada")
+    a.actualizar(.Volver)
+    assert a.pantalla == .Ajustes
+
+    a.actualizar(.Escribir { texto: "100.64.0" })
+    a.actualizar(.Guardar)
+    igual(a.error_direccion, "La dirección IP está incompleta o mal escrita")
+    assert !a.por_guardar && a.pantalla == .Ajustes
+    a.actualizar(.Escribir { texto: " 100.64.0.1 " })
+    a.actualizar(.Guardar)
+    assert a.por_guardar && a.pantalla == .Principal && a.pedir(momento(0)).len() == 1
+    igual(a.config.direccion, "100.64.0.1:8141")
+}
+
+test "el historial se pide al cambiar de rango y cada minuto" {
+    provide { std.sys.Host } {
+        let e = ejemplo()?
+        let a = conectada()
+        let _ = atender(mut a, momento(0), { p => bien(e, p) })
+        a.actualizar(detalle_de("cursos-aula"))
+        igual(std.text.join(atender(mut a, momento(2), { p => bien(e, p) }), ", "), "estado")
+        let rangos: [i64; 4] = [3600, 86400, 604800, 2592000]
+        for i in 0..4 {
+            a.actualizar(.Rango { cual: i + 1 })
+            igual(std.text.join(atender(mut a, momento(3), { p => bien(e, p) }), ", "), "cursos-aula ${rangos[i]}")
+        }
+        let veces: u64 = 0
+        for s in 4..64 { for q in atender(mut a, momento(s), { p => bien(e, p) }) { if q != "estado" { veces += 1 } } }
+        assert veces == 1
+        // Si falla, lo intenta a los 5 segundos.
+        a.actualizar(.Rango { cual: 1 })
+        assert atender(mut a, momento(65), { p => sin_historial(e, p) }).len() >= 1
+        igual(a.detalle.problema, "No contesta")
+        veces = 0
+        for s in 66..71 { for q in atender(mut a, momento(s), { p => sin_historial(e, p) }) { if q != "estado" { veces += 1 } } }
+        assert veces == 1
+    }
+}
+
+test "al despertar la PC el historial se pide otra vez" {
+    provide { std.sys.Host } {
+        let e = ejemplo()?
+        let a = conectada()
+        let _ = atender(mut a, momento(0), { p => bien(e, p) })
+        a.actualizar(detalle_de("cursos-aula"))
+        a.actualizar(.Rango { cual: 2 })
+        let _ = atender(mut a, momento(1), { p => bien(e, p) })
+        e.hora += 8 * 3600
+        igual(std.text.join(atender(mut a, momento(2), { p => bien(e, p) }), ", "), "estado")
+        igual(std.text.join(atender(mut a, momento(2), { p => bien(e, p) }), ", "), "cursos-aula 86400")
+        assert a.detalle.pedido_hasta == e.hora
+        for s in 3..40 { for q in atender(mut a, momento(s), { p => bien(e, p) }) { igual(q, "estado") } }
+    }
+}
+
+test "una respuesta tardía se descarta" {
+    provide { std.sys.Host } {
+        let e = ejemplo()?
+        let a = conectada()
+        let _ = atender(mut a, momento(0), { p => bien(e, p) })
+        a.actualizar(detalle_de("cursos-aula"))
+        a.actualizar(.Rango { cual: 2 })
+        let tarde = a.pedir(momento(1))
+        a.actualizar(.Rango { cual: 3 })
+        let _ = atender(mut a, momento(1), { p => bien(e, p) })
+        a.llego(Respuesta { de: .Historial, vuelta: tarde[0].vuelta, dato: .Historial(historial_de(tarde[0])) }, momento(1))
+        assert a.detalle.datos is .Some(h) && h.paso_min == 14
+        // Tampoco revive al ir a otro proyecto y volver.
+        a.actualizar(.Volver)
+        a.actualizar(detalle_de("revistas-hd"))
+        assert a.detalle.datos.is_none()
+        a.actualizar(.Volver)
+        a.actualizar(detalle_de("cursos-aula"))
+        a.llego(Respuesta { de: .Historial, vuelta: tarde[0].vuelta, dato: .Historial(historial_de(tarde[0])) }, momento(1))
+        assert a.detalle.datos.is_none()
+
+        // Con otra dirección se empieza de nuevo.
+        let vuelta = a.turno.vuelta
+        a.actualizar(.Ir { a: .Ajustes })
+        a.actualizar(.Escribir { texto: "100.64.0.2:8140" })
+        a.actualizar(.Guardar)
+        a.llego(Respuesta { de: .Estado, vuelta, dato: .Estado(e.clone()) }, momento(2))
+        assert a.modelo.conexion() == .Conectando && a.modelo.datos.is_none()
+        igual(a.pedir(momento(2))[0].agente, "100.64.0.2:8140")
+    }
+}
+
+test "los procesos se piden cada 2 segundos y solo mientras se ven" {
+    provide { std.sys.Host } {
+        let e = ejemplo()?
+        let a = conectada()
+        for s in 0..10 { for q in atender(mut a, momento(s), { p => bien(e, p) }) { igual(q, "estado") } }
+        a.actualizar(.Ir { a: .Procesos })
+        let veces: u64 = 0
+        for s in 10..20 { for q in atender(mut a, momento(s), { p => bien(e, p) }) { if q == "procesos" { veces += 1 } } }
+        assert veces == 5
+        a.actualizar(.Volver)
+        for s in 20..30 { for q in atender(mut a, momento(s), { p => bien(e, p) }) { igual(q, "estado") } }
+
+        // Con una falla se siguen viendo los últimos.
+        a.actualizar(.Ir { a: .Procesos })
+        let _ = atender(mut a, momento(30), { p => bien(e, p) })
+        let _ = atender(mut a, momento(32), { p => if p.de == .Procesos { mal(p) } else { bien(e, p) } })
+        assert a.tabla.datos.is_some()
+        igual(a.tabla.problema, "No contesta")
+    }
+}
+
+test "duerme hasta el siguiente pedido, y poco si espera una respuesta" {
+    provide { std.sys.Host } {
+        let e = ejemplo()?
+        assert App.nueva(Config {}, "").espera_ms(momento(0)) == 1000
+        let a = conectada()
+        let _ = a.pedir(momento(0))
+        assert a.espera_ms(momento(0)) == 30
+        let vuelta = a.turno.vuelta
+        a.llego(Respuesta { de: .Estado, vuelta, dato: .Estado(e.clone()) }, momento(0))
+        assert a.espera_ms(Momento { ms: 1900, hora: AHORA }) == 100 && a.espera_ms(Momento { ms: 100, hora: AHORA }) == 1000
+        a.actualizar(.Ir { a: .Procesos })
+        let _ = a.pedir(Momento { ms: 1000, hora: AHORA })
+        assert a.espera_ms(Momento { ms: 1000, hora: AHORA }) == 30
+    }
+}
+
+test "dónde se guarda la configuración" {
+    let casos: Vec<(Vec<str>, str)> = [
+        ([], "C:\\d\\PiDashboard\\blood.json"), (["-config", "a b.json"], "a b.json"), (["-config=x.json"], "x.json"), (["-config"], ""), (["-config="], ""), (["-x"], ""), (["a", "b"], "")
+        (["-config", "a", "b"], "")]
+    for c in casos { igual(ruta_config(c.0, "C:\\d") ?? "", c.1) }
+    igual(ruta_config([], "") ?? "", "")
+}
+
+test "el tema" {
+    let a = conectada()
+    a.actualizar(.Tema { cual: 2 })
+    assert a.oscuro() && a.por_guardar
+    a.actualizar(.Tema { cual: 1 })
+    a.oscuro_windows = true
+    assert !a.oscuro()
+    a.actualizar(.Tema { cual: 0 })
+    assert a.oscuro()
+    a.oscuro_windows = false
+    assert !a.oscuro()
+}
+
+fn ids(e: pd_formato.Estado) -> str { std.text.join([e.proyectos[i].id.clone() for i in ordenados(e)], " ") }
+
+test "el orden de los proyectos" {
+    provide { std.sys.Host } {
+        igual(ids(ejemplo()?), "revistas-hd cursos-aula sitio-pruebas media-player cliente-mensajes tickets")
+        igual(ids(nulos()?), "cursos-aula sitio-pruebas media-player cliente-mensajes revistas-hd tickets")
+    }
+}
+
+fn revisar_barra(s: Vec<Segmento>, ancho: f32) needs { std.r#test.Asserts } {
+    let suma = SEPARACION * (s.len() - 1).to_f32()
+    for x in s {
+        assert x.ancho >= 0.0
+        suma += x.ancho
+    }
+    assert (suma - ancho).abs() < 0.05
+}
+
+test "la barra de RAM mide exactamente su ancho" {
+    provide { std.sys.Host } {
+        let s = segmentos(ejemplo()?, 1000.0)
+        revisar_barra(s, 1000.0)
+        igual(std.text.join([x.id.clone() for x in s], " "), "revistas-hd cursos-aula sitio-pruebas media-player cliente-mensajes sistema libre reserva")
+        assert (s[0].ancho - 23.24).abs() < 0.1
+        for x in s { assert x.ancho >= ANCHO_MINIMO }
+        revisar_barra(segmentos(muchos()?, 480.0), 480.0)
+        revisar_barra(segmentos(muchos()?, 60.0), 60.0)
+
+        // Una RAM que no se conoce queda dentro de «sistema».
+        let antes = s[5].ancho
+        let e = ejemplo()?
+        e.proyectos[3].ram_kb = .None
+        s = segmentos(e, 1000.0)
+        revisar_barra(s, 1000.0)
+        assert s.len() == 7 && s[0].id == "cursos-aula"
+        let crecio = s[4].ancho - antes
+        std.r#test.assert_eq("«sistema» creció $crecio", s[4].id == "sistema" && (crecio - 23.24).abs() < 1.0, true)
+        assert segmentos(nulos()?, 1000.0).is_empty()
+    }
+}
+
+fn proceso(pid: i64, nombre: str, proyecto: str, cpu: Option<f64>, ram: i64) -> pd_formato.Proceso {
+    pd_formato.Proceso { pid, nombre: nombre.clone(), proyecto: if proyecto.is_empty() { .None } else { .Some(proyecto.clone()) }, cpu_pct: cpu, ram_kb: ram }
+}
+
+pub fn lista_de_procesos() -> pd_formato.Procesos {
+    pd_formato.Procesos { v: 1, hora: AHORA, procesos: [
+        proceso(2044, "postgres", "sitio-pruebas", .Some(0.5), 40960), proceso(812, "caddy", "cursos-aula", .Some(0.1), 20480)
+        proceso(700, "caddy", "cursos-aula", .Some(0.1), 20480), proceso(90, "dockerd", "", .Some(9.5), 90000), proceso(31, "Xorg", "", .None, 100)] }
+}
+
+test "el orden de los procesos" {
+    provide { std.sys.Host } {
+        let e = ejemplo()?
+        let casos: [(u64, bool, str); 8] = [
+            (POR_CPU, false, "90 2044 700 812 31"), (POR_CPU, true, "700 812 2044 90 31"), (POR_RAM, false, "90 2044 700 812 31"), (POR_RAM, true, "31 700 812 2044 90")
+            (POR_NOMBRE, false, "700 812 90 2044 31"), (POR_NOMBRE, true, "31 2044 90 700 812"), (POR_PROYECTO, false, "700 812 2044 31 90"), (POR_PROYECTO, true, "2044 700 812 31 90")]
+        for c in casos {
+            let v = renglones(lista_de_procesos(), e)
+            ordenar(mut v, c.0, c.1)
+            igual(std.text.join(["${x.pid}" for x in v], " "), c.2)
+        }
+        igual(renglones(lista_de_procesos(), e)[0].proyecto, "sitio-apps")
+    }
+}
+
+fn lecturas(v: Vec<(i64, Option<f64>)>) -> Vec<Lectura> { [Lectura { hora: x.0, valor: x.1 } for x in v] }
+
+test "los tramos de una línea" {
+    let casos: Vec<(Vec<(i64, Option<f64>)>, str)> = [
+        ([(0, .Some(1.0)), (60, .Some(2.0)), (120, .Some(3.0))], "3"), ([(0, .Some(1.0)), (180, .Some(2.0))], "2")
+        ([(0, .Some(1.0)), (60, .Some(1.0)), (241, .Some(2.0))], "2 1"), ([(0, .Some(1.0)), (60, .None), (120, .Some(3.0)), (180, .Some(3.0))], "1 2")
+        ([], ""), ([(0, .None), (60, .None)], "")]
+    for c in casos { igual(std.text.join(["${t.1 - t.0}" for t in tramos(lecturas(c.0), 180)], " "), c.1) }
+}
+
+test "la sombra cae en pixeles completos y no pierde los picos" {
+    let v: Vec<Lectura> = [Lectura { hora: i.to_i64() * 60, valor: .Some(1.0), maximo: .Some(if i % 97 == 5 { 90.0 } else { 2.0 }) } for i in 0..720]
+    let g = Grafica { medida: .Cpu, lecturas: v, desde: 0, hasta: 43230, corte: 180, tope: 100.0 }
+    let casos: [(f32, f32); 4] = [(786.0, 1.0), (786.0, 1.75), (382.0, 1.0), (382.0, 1.25)]
+    for c in casos {
+        let q = columnas(g, 0, 720, c.0, c.1)
+        assert q.len() > 300
+        let picos: u64 = 0
+        for i in 0..q.len() {
+            let x = q[i].x * c.1
+            assert (x - x.round()).abs() < 0.001 && (i == 0 || q[i].x > q[i - 1].x) && q[i].alto <= q[i].bajo
+            if q[i].alto < 20.0 { picos += 1 }
+        }
+        assert picos == 8
+    }
+}
+
+test "las escalas" {
+    let cpu: [(f64, f64); 10] = [(0.0, 1.0), (0.4, 1.0), (1.0, 1.0), (1.01, 2.0), (4.0, 5.0), (9.4, 10.0), (12.0, 25.0), (30.0, 50.0), (51.0, 100.0), (100.0, 100.0)]
+    for c in cpu { assert tope_cpu(c.0) == c.1 }
+    let mb: f64 = 1024.0
+    let gb: f64 = 1048576.0
+    let ram: [(f64, f64); 7] = [(0.0, mb), (3.0 * mb, 5.0 * mb), (103.0 * mb, 200.0 * mb), (200.0 * mb, 200.0 * mb), (600.0 * mb, gb), (1.5 * gb, 2.0 * gb), (7.0 * gb, 10.0 * gb)]
+    for c in ram { assert tope_ram(c.0) == c.1 }
+    let temp: [(f64, f64, f64, f64); 5] = [(50.0, 55.0, 30.0, 90.0), (25.0, 60.0, 20.0, 90.0), (50.0, 90.0, 30.0, 90.0), (50.0, 91.0, 30.0, 100.0), (-3.0, 40.0, -10.0, 90.0)]
+    for c in temp { assert escala_temperatura(c.0, c.1) == (c.2, c.3) }
+}
+
+test "la hora de una lectura, en la hora de aquí" {
+    let a = conectada()
+    a.desfase = 0 - 7 * 3600
+    igual(a.texto_hora(1798086874), "21:34:34")
+    a.actualizar(.Rango { cual: 2 })
+    igual(a.texto_hora(1798086874), "21:34")
+    a.actualizar(.Rango { cual: 4 })
+    igual(a.texto_hora(1798086874), "23 dic 21:34")
+}
+
+test "una hora imposible no detiene la ventana" {
+    let a = conectada()
+    a.desfase = 0 - 25200
+    for rango in 0..5 {
+        a.detalle.rango = rango
+        let horas: [i64; 3] = [0 - 1_000_000_000_000_000, 1_798_086_874_000, 1_000_000_000_000_000]
+        for hora in horas { assert !a.texto_hora(hora).is_empty() }
+    }
+}

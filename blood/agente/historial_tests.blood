@@ -1,0 +1,451 @@
+namespace pd_agente
+
+const HORA: i64 = 1_798_086_874 // minuto 29968114, 24 de diciembre de 2026 en UTC
+const MINUTO: i64 = 29_968_114
+const DIA: i64 = 86_400
+
+/// Un registro como lo escriben los casos.
+@derive(std.Json)
+priv struct RegistroJson {
+    minuto: i64 = 0
+    entidad: u16 = 0
+    temp_c: Option<f64>
+    cpu_pct: Option<f64>
+    cpu_max_pct: Option<f64>
+    ram_kb: Option<i64>
+    ram_max_kb: Option<i64>
+    lecturas: u16 = 0
+    desde_min: i64 = 0
+    minutos: i64 = 0
+}
+
+priv fn entero(v: Option<f64>, por: f64) -> Option<i64> {
+    if v is .Some(x) { .Some((x * por).round().to_i64()) } else { .None }
+}
+
+priv fn RegistroJson.registro(r: RegistroJson, minuto: i64) -> Registro {
+    Registro { minuto: minuto.to_u32(), entidad: r.entidad, temp: corto(entero(r.temp_c, 10.0)), cpu: corto(entero(r.cpu_pct, 100.0))
+        cpu_max: corto(entero(r.cpu_max_pct, 100.0)), ram: largo(r.ram_kb), ram_max: largo(r.ram_max_kb), lecturas: r.lecturas }
+}
+
+priv fn bytes_de(texto: str) -> Vec<u8> { std.enc.hex_decode_vec(texto.replace(" ", "")) ?? [] }
+
+priv fn codificado(r: Registro) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    r.codificar(mut b)
+    b.into_vec()
+}
+
+priv fn revisar(caso: str, esperado: std.json.Value, real: std.json.Value) needs { std.r#test.Asserts } {
+    let d = pd_casos.diferencias(esperado, real)
+    std.r#test.assert_eq(caso, std.text.join(d, "\n"), "")
+}
+
+priv fn valor<T: std.Json>(x: T) -> std.json.Value { std.json.decode<std.json.Value>(std.json.encode(x)) ?? .Null }
+
+priv fn muestra(id: str, cpu: Option<i64>, ram: Option<i64>) -> Muestra { Muestra { id: id.clone(), cpu, ram } }
+
+/// Una carpeta que se borra al terminar la prueba.
+priv fn carpeta() -> std.r#test.TempDir needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    std.r#test.TempDir.with_prefix("pd")?
+}
+
+test "un registro se escribe y se lee igual" {
+    provide { std.sys.Host } {
+        for p in pd_casos.seccion("historial", "registro")? {
+            let r = pd_casos.convertir<RegistroJson>(p.entrada)?
+            let debe = bytes_de(pd_casos.convertir<str>(p.esperado)?)
+            std.r#test.assert_eq(p.nombre, codificado(r.registro(r.minuto)), debe)
+            std.r#test.assert_eq(p.nombre, Registro.leer(debe), r.registro(r.minuto))
+        }
+    }
+}
+
+@derive(std.Json) priv struct MinutoJson { minuto: i64, entidad: i64, lecturas: Vec<RegistroJson> }
+
+test "un minuto junta sus lecturas" {
+    provide { std.sys.Host } {
+        for p in pd_casos.seccion("historial", "minuto")? {
+            let e = pd_casos.convertir<MinutoJson>(p.entrada)?
+            let h = Historial.abrir("", HORA).0
+            h.orden("uno")
+            h.orden("dos")
+            for i in 0..e.lecturas.len() {
+                let l: view RegistroJson = e.lecturas[i]
+                h.anotar(e.minuto * 60 + i.to_i64() * 2, entero(l.temp_c, 10.0), [muestra("dos", entero(l.cpu_pct, 100.0), l.ram_kb)])
+            }
+            assert h.memoria.is_empty()
+            h.anotar((e.minuto + 1) * 60, .None, [])
+            assert h.memoria.len() == 1
+            std.r#test.assert_eq(p.nombre, codificado(h.memoria[0]), bytes_de(pd_casos.convertir<str>(p.esperado)?))
+        }
+    }
+}
+
+@derive(std.Json) priv struct ArchivoJson { bytes: u64, minutos: Vec<u32> }
+
+test "un archivo cortado se recorta y lo dañado se ignora" {
+    provide { std.sys.Host } {
+        for p in pd_casos.seccion("historial", "archivo")? {
+            let t = carpeta()?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let ruta = t.join("2026-12-24.bin")?
+            std.sys.Fs.write(t.join("entidades.txt")?, std.bytes.of_str("_pi\nrevistas-hd\n"))?
+            std.sys.Fs.write(ruta, bytes_de(pd_casos.convertir<str>(p.entrada)?))?
+            let (h, falla) = Historial.abrir(t.path(), HORA)
+            assert falla.is_none()
+            let real = ArchivoJson { bytes: std.sys.Fs.stat(ruta)?.len, minutos: [r.minuto for r in h.memoria] }
+            revisar(p.nombre, p.esperado, valor(real))
+        }
+    }
+}
+
+@derive(std.Json) priv struct ConsultaJson { entidades: Vec<str>, registros: Vec<RegistroJson>, consulta: str }
+
+/// Un dato de «entidad=_pi&desde=1&hasta=2».
+priv fn dato(consulta: str, llave: str) -> str {
+    for p in consulta.split("&") {
+        if p.starts_with("$llave=") { return p[llave.len() + 1..p.len()].clone() }
+    }
+    ""
+}
+
+priv fn codigo(e: Rechazo) -> i64 {
+    match e {
+        .Rango => 400
+        .Entidad => 404
+        .Disco => 500
+    }
+}
+
+/// Agrega lo que los casos revisan además del JSON.
+priv fn respuesta(r: Result<pd_formato.Historial, Rechazo>) -> std.json.Value {
+    let o = std.json.object()
+    match r {
+        .Ok(h) => {
+            o.push("codigo", valor(200i64))
+            o.push("desde", valor(h.desde))
+            o.push("hasta", valor(h.hasta))
+            o.push("paso_min", valor(h.paso_min))
+            o.push("puntos", valor(h.puntos))
+            o.push("cantidad", valor(h.puntos.len()))
+            if h.puntos.len() > 0 {
+                o.push("primero", valor(h.puntos[0]))
+                o.push("ultimo", valor(h.puntos[h.puntos.len() - 1]))
+            }
+        }
+        .Err(e) => o.push("codigo", valor(codigo(e)))
+    }
+    o.finish()
+}
+
+test "la consulta agrupa los minutos" {
+    provide { std.sys.Host } {
+        let hechas: u64 = 0
+        for p in pd_casos.seccion("historial", "consulta")? {
+            let e = pd_casos.convertir<ConsultaJson>(p.entrada)?
+            let desde = (try std.num.parse_i64(dato(e.consulta, "desde"))).ok()
+            let hasta = (try std.num.parse_i64(dato(e.consulta, "hasta"))).ok()
+            // Lo demás lo revisa el servidor.
+            if desde is .Some(d) && hasta is .Some(a) && !dato(e.consulta, "entidad").is_empty() {
+                hechas += 1
+                let t = carpeta()?
+                defer std.r#test.TempDir.close_quiet(move t)
+                // Igual en memoria que con todo ya guardado en archivos viejos.
+                for donde in ["", t.path()] {
+                    let h = Historial.abrir(donde, HORA).0
+                    for id in e.entidades { h.orden(id) }
+                    for r in e.registros {
+                        for m in 0..r.minutos { h.agregar(e.entidades[r.entidad.to_u64()], r.registro(r.desde_min + m)) }
+                    }
+                    if !donde.is_empty() {
+                        assert h.guardar().is_none()
+                        h = Historial.abrir(donde, HORA + 20 * DIA).0 // ya salieron de la memoria
+                        assert h.memoria.is_empty()
+                    }
+                    revisar(p.nombre, p.esperado, respuesta(try h.consultar(dato(e.consulta, "entidad"), d, a)))
+                }
+            }
+        }
+        assert hechas > 10
+    }
+}
+
+@derive(std.Json) priv struct CapacidadJson { hora: i64, total_kb: i64, disponible_kb: i64, historial: Vec<pd_casos.Serie> }
+
+fn agregar_series(mut h: Historial, series: Vec<pd_casos.Serie>) needs { std.sys.Fs } {
+    for s in series {
+        let cpu = corto(entero(.Some(s.cpu_max), 100.0))
+        let ram = largo(.Some(s.ram_max_kb))
+        for m in 0..s.minutos {
+            h.agregar(s.entidad, Registro { minuto: (s.desde_min + m).to_u32(), entidad: 0, temp: 500, cpu, cpu_max: cpu, ram, ram_max: ram, lecturas: 30 })
+        }
+    }
+}
+
+test "la capacidad sale del historial" {
+    provide { std.sys.Host } {
+        for p in pd_casos.seccion("capacidad", "casos")? {
+            let e = pd_casos.convertir<CapacidadJson>(p.entrada)?
+            let h = Historial.abrir("", e.hora).0
+            agregar_series(mut h, e.historial)
+            revisar(p.nombre, p.esperado, valor(h.capacidad(.Some(e.total_kb), .Some(e.disponible_kb), e.hora)))
+        }
+        let vacio = Historial.abrir("", HORA).0
+        let c = vacio.capacidad(.None, .None, HORA)
+        assert c.reserva_kb.is_none() && c.libre_ahora_kb.is_none() && c.caben.is_none()
+        // Se actualiza al cerrar un minuto.
+        vacio.capacidad(.Some(8_000_000), .Some(6_000_000), HORA)
+        vacio.anotar(HORA, .None, [muestra(pd_formato.PI, .None, .Some(3_000_000))])
+        vacio.anotar(HORA + 60, .None, [])
+        assert vacio.capacidad(.Some(8_000_000), .Some(6_000_000), HORA + 60).pico_kb == .Some(3_000_000)
+    }
+}
+
+/// Anota 10 minutos de dos entidades a partir de la hora.
+priv fn llenar(mut h: Historial, desde: i64) needs { std.sys.Fs } {
+    for i in 0i64..300 {
+        let s = i * 2
+        h.anotar(desde + s, .Some(500), [muestra(pd_formato.PI, .Some(200), .Some(1_400_000)), muestra("revistas-hd", .Some(s % 7), .Some(200_000 + s))])
+    }
+    h.anotar(desde + 600, .None, [])
+}
+
+priv fn puntos(h: Historial, id: str, desde: i64, hasta: i64) -> u64 needs { std.sys.Fs } {
+    if (try h.consultar(id, desde, hasta)) is .Ok(r) { r.puntos.len() } else { 0 }
+}
+
+test "guardar y volver a abrir da lo mismo" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let inicio: i64 = 1_798_156_500 // 24 de diciembre, 23:55 UTC: cruza la medianoche
+        let (h, falla) = Historial.abrir(t.path(), HORA)
+        assert falla.is_none()
+        llenar(mut h, inicio)
+        let antes = h.consultar("revistas-hd", inicio, inicio + 600)?
+        assert antes.puntos.len() == 10
+        assert h.guardar().is_none()
+        assert h.guardar().is_none() // no repite nada
+        assert std.sys.Fs.stat(t.join("2026-12-24.bin")?)?.len == 5 * 2 * TAMANO
+        assert std.sys.Fs.stat(t.join("2026-12-25.bin")?)?.len == 5 * 2 * TAMANO
+        let otra = Historial.abrir(t.path(), inicio + 600).0
+        std.r#test.assert_eq("consulta", std.json.encode(otra.consultar("revistas-hd", inicio, inicio + 600)?), std.json.encode(antes))
+        assert otra.orden("revistas-hd") == 1
+        assert otra.orden("nuevo") == 2
+        assert otra.con_registros(inicio + 600) == ["revistas-hd"]
+        assert otra.con_registros(inicio + 31 * DIA).is_empty()
+    }
+}
+
+/// Los días guardados, separados con espacios.
+priv fn en_carpeta(d: str) -> str needs { std.sys.Fs } {
+    let v: Vec<str> = []
+    for x in std.sys.Fs.list(d) ?? [] {
+        if x.name.ends_with(".bin") { v.push(x.name[0..x.name.len() - 4].clone()) }
+    }
+    v.sort()
+    std.text.join(v, " ")
+}
+
+/// Anota n minutos seguidos de _pi y guarda.
+priv fn anotar_minutos(mut h: Historial, desde: i64, n: i64) needs { std.sys.Fs } {
+    for i in 0..n + 1 { // el último solo cierra el anterior
+        h.anotar(desde + i * 60, .None, [muestra(pd_formato.PI, .Some(200), .Some(1_400_000))])
+        if i % 720 == 0 { assert h.guardar().is_none() }
+    }
+    assert h.guardar().is_none()
+}
+
+test "solo borra los días que son suyos" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        for n in ["2026-11-23.bin", "notas.bin", "2020-01-01.txt"] { std.sys.Fs.write(t.join(n)?, [])? }
+        let h = Historial.abrir(t.path(), HORA).0
+        anotar_minutos(mut h, HORA, 70)
+        std.r#test.assert_eq("quedan", en_carpeta(t.path()), "2026-12-24 notas")
+        assert std.sys.Fs.exists(t.join("2020-01-01.txt")?)?
+    }
+}
+
+test "un nombre a medias se quita" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let ruta = t.join("entidades.txt")?
+        std.sys.Fs.write(ruta, std.bytes.of_str("_pi\nrevistas-hd\ncursos-a"))?
+        let (h, falla) = Historial.abrir(t.path(), HORA)
+        assert falla.is_none()
+        assert h.orden("podcast") == 2
+        std.r#test.assert_eq("archivo", std.sys.Fs.read_text(ruta)?, "_pi\nrevistas-hd\npodcast\n")
+    }
+}
+
+// Si no se conoce el orden guardado, escribir mezclaría los datos de los proyectos.
+test "con entidades.txt ilegible no se escribe nada" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let ruta = t.join("entidades.txt")?
+        std.sys.Fs.make_dir_all(ruta)?
+        let (h, falla) = Historial.abrir(t.path(), HORA)
+        assert falla.is_some()
+        let antes = "_pi\ncursos-aula\nrevistas-hd\n"
+        std.sys.Fs.remove_tree(ruta)?
+        std.sys.Fs.write(ruta, std.bytes.of_str(antes))?
+        llenar(mut h, MINUTO * 60)
+        assert h.guardar().is_some() // dice que no está guardando
+        std.r#test.assert_eq("archivo", std.sys.Fs.read_text(ruta)?, antes)
+        std.r#test.assert_eq("días", en_carpeta(t.path()), "")
+        assert puntos(h, "revistas-hd", MINUTO * 60, MINUTO * 60 + 600) == 10
+    }
+}
+
+test "si no se puede escribir, se intenta después" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let h = Historial.abrir(t.path(), HORA).0
+        h.orden("revistas-hd")
+        // Una carpeta con el nombre del archivo del día impide escribirlo.
+        let estorbo = t.join("2026-12-24.bin")?
+        std.sys.Fs.make_dir_all(estorbo)?
+        llenar(mut h, HORA)
+        assert h.guardar().is_some()
+        assert puntos(h, pd_formato.PI, HORA, HORA + 600) == 10 // la consulta sigue
+        std.sys.Fs.remove_tree(estorbo)?
+        assert h.guardar().is_none()
+        assert std.sys.Fs.stat(estorbo)?.len == 10 * 2 * TAMANO
+        // Nunca acumula más de un día sin escribir.
+        std.sys.Fs.remove(estorbo)?
+        std.sys.Fs.make_dir_all(estorbo)?
+        for m in 0i64..3000 { h.agregar(pd_formato.PI, Registro { minuto: (MINUTO + m).to_u32(), entidad: 0, temp: 0, cpu: 0, cpu_max: 0, ram: 0, ram_max: 0, lecturas: 1 }) }
+        assert h.pendientes.len() <= 1441
+        // Un archivo que quedó a medias se empareja antes de escribir.
+        std.sys.Fs.remove_tree(estorbo)?
+        std.sys.Fs.write(estorbo, Vec.filled(TAMANO + 5, 7))?
+        let desde = MINUTO.to_u32()
+        h.pendientes.retain { p => p.minuto == desde }
+        h.pendientes.push(Registro { minuto: desde, entidad: 0, temp: 0, cpu: 0, cpu_max: 0, ram: 0, ram_max: 0, lecturas: 1 })
+        assert h.guardar().is_none()
+        assert std.sys.Fs.stat(estorbo)?.len == 2 * TAMANO
+    }
+}
+
+test "sin carpeta posible trabaja en memoria y lo dice" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        std.sys.Fs.write(t.join("x")?, [])?
+        let (h, falla) = Historial.abrir("${t.path()}/x/sub", HORA)
+        assert falla.is_some()
+        llenar(mut h, HORA)
+        assert puntos(h, pd_formato.PI, HORA, HORA + 600) == 10
+    }
+}
+
+test "la hora puede retroceder" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let inicio = MINUTO * 60
+        let h = Historial.abrir(t.path(), HORA).0
+        llenar(mut h, inicio)
+        llenar(mut h, inicio - 3600)
+        assert h.guardar().is_none()
+        assert puntos(h, pd_formato.PI, inicio - 3600, inicio + 600) == 20
+        assert h.capacidad(.Some(8_000_000), .Some(6_000_000), HORA - 7200).dias_medidos >= 0
+    }
+}
+
+test "un rango raro se rechaza sin desbordarse" {
+    provide { std.sys.Host } {
+        let h = Historial.abrir("", HORA).0
+        for r in [(-5i64, 100i64), (0, std.i64.MAX), (std.i64.MIN, std.i64.MAX)] {
+            assert (try h.consultar(pd_formato.PI, r.0, r.1)) is .Err(.Rango)
+        }
+    }
+}
+
+test "los días viejos se borran cuando la fecha ya se sostuvo una hora" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let viejos = "2026-11-23 2026-11-24 2026-12-24"
+        for n in viejos.split(" ") { std.sys.Fs.write(t.join("$n.bin")?, [])? }
+        let h = Historial.abrir(t.path(), HORA).0
+        anotar_minutos(mut h, HORA, 58)
+        std.r#test.assert_eq("antes de una hora", en_carpeta(t.path()), viejos)
+        anotar_minutos(mut h, HORA + 3600, 5)
+        std.r#test.assert_eq("después de una hora", en_carpeta(t.path()), "2026-11-24 2026-12-24")
+    }
+}
+
+test "un reloj que se adelanta un rato no borra nada" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let inicio = HORA - 10 * DIA
+        let h = Historial.abrir(t.path(), inicio).0
+        anotar_minutos(mut h, inicio, 10 * 1440)
+        let antes = h.capacidad(.Some(8_000_000), .Some(6_000_000), HORA)
+        let dias = en_carpeta(t.path())
+        assert antes.dias_medidos == 7
+        assert dias.split(" ").len() == 11
+        let en_memoria = h.memoria.len()
+
+        anotar_minutos(mut h, HORA + 60 * DIA, 30)
+        anotar_minutos(mut h, HORA + 60, 5)
+        std.r#test.assert_eq("quedan", en_carpeta(t.path()), "$dias 2027-02-22")
+        assert h.memoria.len() >= en_memoria
+        let luego = h.capacidad(.Some(8_000_000), .Some(6_000_000), HORA + 360)
+        assert luego.dias_medidos == 7
+        assert luego.pico_kb == antes.pico_kb
+        // Arrancar con el reloj adelantado tampoco borra.
+        assert Historial.abrir(t.path(), HORA + 90 * DIA).1.is_none()
+        std.r#test.assert_eq("al arrancar", en_carpeta(t.path()), "$dias 2027-02-22")
+    }
+}
+
+test "un registro que no es del día de su archivo no cuenta" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let inicio = HORA - 10 * DIA
+        {
+            let h = Historial.abrir(t.path(), inicio).0
+            anotar_minutos(mut h, inicio, 10 * 1440)
+        }
+        let dias = en_carpeta(t.path())
+        let ruta = t.join("2026-12-20.bin")?
+        let b = std.sys.Fs.read(ruta)?
+        b[2] = b[2] ^ 0x10 // un bit: 728 días adelante
+        for _i in 0..5 * TAMANO { b.push(0) } // un bloque en ceros
+        std.sys.Fs.write(ruta, b)?
+
+        let (h, falla) = Historial.abrir(t.path(), HORA)
+        assert falla.is_none()
+        anotar_minutos(mut h, HORA, 70)
+        std.r#test.assert_eq("quedan", en_carpeta(t.path()), dias)
+        assert h.capacidad(.Some(8_000_000), .Some(6_000_000), HORA + 70 * 60).dias_medidos == 7
+        assert puntos(h, pd_formato.PI, HORA - 5 * DIA, HORA) == 655 // 7201 minutos, de 11 en 11 y sin huecos
+    }
+}
+
+// El agente escribe cada error una sola vez, así que el texto no debe cambiar solo.
+test "el mismo error siempre dice lo mismo" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let inicio: i64 = 1_798_156_500 // cruza la medianoche
+        let h = Historial.abrir(t.path(), inicio).0
+        h.orden("revistas-hd")
+        llenar(mut h, inicio)
+        std.sys.Fs.make_dir_all(t.join("2026-12-24.bin")?)?
+        std.sys.Fs.make_dir_all(t.join("2026-12-25.bin")?)?
+        let primero = h.guardar()
+        assert primero.is_some()
+        for _i in 0..5 { assert h.guardar() == primero }
+    }
+}

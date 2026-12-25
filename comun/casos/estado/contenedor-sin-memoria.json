@@ -1,0 +1,77 @@
+{
+  "descripcion": "El sistema mató al contenedor porque se acabó la memoria.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": {
+        "contenedores": [
+          {
+            "id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "nombre": "sitio-pruebas-base-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": "healthy",
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "2222222222222222222222222222222222222222222222222222222222222222",
+            "nombre": "sitio-pruebas-web-1",
+            "grupo": "sitio-pruebas",
+            "estado": "exited",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": true,
+            "salida": 137,
+            "politica": "unless-stopped"
+          }
+        ]
+      },
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-2222222222222222222222222222222222222222222222222222222222222222.scope/memory.current": null,
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-2222222222222222222222222222222222222222222222222222222222222222.scope/memory.stat": null,
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-2222222222222222222222222222222222222222222222222222222222222222.scope/memory.max": null
+    }
+  },
+  "antes": {
+    "archivos": {
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-2222222222222222222222222222222222222222222222222222222222222222.scope/cpu.stat": null
+    }
+  },
+  "despues": {
+    "archivos": {
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/user.slice/docker-2222222222222222222222222222222222222222222222222222222222222222.scope/cpu.stat": null
+    }
+  },
+  "esperado": {
+    "proyectos": [
+      {
+        "id": "media-player"
+      },
+      {
+        "id": "revistas-hd"
+      },
+      {
+        "id": "sitio-pruebas",
+        "estado": "falla",
+        "cpu_pct": 0.1,
+        "ram_kb": 61440,
+        "partes": [
+          {
+            "nombre": "sitio-pruebas-base-1",
+            "estado": "activo"
+          },
+          {
+            "nombre": "sitio-pruebas-tunel.service",
+            "estado": "activo"
+          },
+          {
+            "nombre": "sitio-pruebas-web-1",
+            "estado": "falla"
+          }
+        ]
+      }
+    ]
+  }
+}

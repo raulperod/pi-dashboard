@@ -1,0 +1,80 @@
+namespace pd_agente
+
+const TIPICO_MINIMO_KB: i64 = 51_200 // los proyectos más chicos inflarían el resultado
+const CPU_DISPONIBLE: i64 = 7000 // 70 %, en centésimas: el resto es la reserva
+
+/// Lo que la capacidad saca del historial. Se calcula una vez por minuto.
+@derive(Copy)
+pub struct Resumen {
+    pico_ram: Option<i64> = .None
+    pico_cpu: i64 = 0
+    tipico_ram: Option<i64> = .None
+    tipico_cpu: i64 = 0
+    dias: i64 = 0
+}
+
+/// Cuántos proyectos más caben.
+pub fn Historial.capacidad(mut h: Historial, total_kb: Option<i64>, disponible_kb: Option<i64>, hora: i64) -> pd_formato.Capacidad {
+    let ahora = hora / 60
+    if h.resumen_de != .Some(ahora) {
+        h.resumen = resumir(h, ahora)
+        h.resumen_de = .Some(ahora)
+    }
+    let s = h.resumen
+    let c = pd_formato.Capacidad { reserva_kb: .None, libre_ahora_kb: .None, pico_kb: s.pico_ram, tipico_kb: .None, caben: .None, limita: .None, dias_medidos: s.dias }
+    let .Some(total) = total_kb else { return c }
+    let reserva = total * 20 / 100
+    c.reserva_kb = .Some(reserva)
+    if disponible_kb is .Some(d) { c.libre_ahora_kb = .Some(std.num.max(d - reserva, 0)) }
+    let .Some(pico) = s.pico_ram else { return c }
+    let .Some(tipico) = s.tipico_ram else { return c }
+    if s.dias == 0 { return c }
+    let caben = std.num.max((total - reserva - pico) / tipico, 0)
+    let limita = "ram"
+    if s.tipico_cpu > 0 {
+        let por_cpu = std.num.max((CPU_DISPONIBLE - s.pico_cpu) / s.tipico_cpu, 0)
+        if por_cpu < caben {
+            caben = por_cpu
+            limita = "cpu"
+        }
+    }
+    c.tipico_kb = .Some(tipico)
+    c.caben = .Some(caben)
+    c.limita = .Some(limita)
+    c
+}
+
+priv fn resumir(h: Historial, ahora: i64) -> Resumen {
+    let n = h.ids.len()
+    let ram: Vec<u32> = Vec.filled(n, NADA32)
+    let cpu: Vec<Vec<u16>> = [[] for _i in 0..n]
+    let desde = ahora - DIAS_MEMORIA * MINUTOS_DIA
+    for r in h.memoria {
+        let m = r.minuto.to_i64()
+        let e = r.entidad.to_u64()
+        if m <= desde || m > ahora || e >= n { continue }
+        ram[e] = mayor32(ram[e], r.ram_max)
+        if r.cpu_max != NADA16 { cpu[e].push(r.cpu_max) }
+    }
+
+    let s = Resumen { pico_ram: dato32(ram[0]), pico_cpu: percentil95(mut cpu[0]) }
+    if h.primero_pi != 0 { s.dias = std.num.clamp((ahora - h.primero_pi.to_i64()) / MINUTOS_DIA, 0, DIAS_MEMORIA) }
+    let ram_tipica = Promedio {}
+    let cpu_tipica = Promedio {}
+    for i in 1..n {
+        if dato32(ram[i]) is .Some(v) && v > TIPICO_MINIMO_KB {
+            ram_tipica.agregar(v, 1)
+            cpu_tipica.agregar(percentil95(mut cpu[i]), 1)
+        }
+    }
+    s.tipico_ram = ram_tipica.valor()
+    s.tipico_cpu = cpu_tipica.valor() ?? 0
+    s
+}
+
+/// Ordena la lista que recibe.
+priv fn percentil95(mut v: Vec<u16>) -> i64 {
+    if v.is_empty() { return 0 }
+    v.sort_unstable()
+    v[(95 * v.len() + 99) / 100 - 1].to_i64()
+}

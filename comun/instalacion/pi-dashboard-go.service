@@ -1,0 +1,46 @@
+# Agente de Pi Dashboard en Go. Lo instala instalar.sh.
+[Unit]
+Description=Agente de Pi Dashboard (Go)
+After=tailscaled.service
+# Mientras no exista la dirección de Tailscale, termina y se vuelve a intentar.
+StartLimitIntervalSec=0
+
+[Service]
+User=pi-dashboard
+EnvironmentFile=/etc/pi-dashboard/red.conf
+Environment=GOMEMLIMIT=48MiB
+ExecStart=/usr/local/lib/pi-dashboard/pi-dashboard-go -escuchar ${PD_IP}:8140
+StateDirectory=pi-dashboard-go
+Restart=always
+RestartSec=5
+
+MemoryMax=64M
+CPUQuota=20%
+
+# Solo la red Tailscale.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=100.64.0.0/10 fd7a:115c:a1e0::/48
+
+# Solo lee, y solo escribe en su historial. Sin ProtectProc, que ocultaría los procesos.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

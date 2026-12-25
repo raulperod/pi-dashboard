@@ -1,0 +1,183 @@
+{
+  "descripcion": "La configuración cambia un nombre, junta dos proyectos, oculta otro y agrega un sufijo. Los nombres de antes tienen historial, pero ya no salen como apagados.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/etc/pi-dashboard/proyectos.json": {
+        "nombres": {
+          "revistas-hd": "informes"
+        },
+        "juntar": {
+          "media-player": "revistas-hd"
+        },
+        "ocultar": [
+          "sitio-pruebas"
+        ],
+        "sufijos": [
+          "-worker"
+        ]
+      },
+      "/etc/systemd/system/contactos-worker.service": "",
+      "/sys/fs/cgroup/system.slice/contactos-worker.service/memory.current": "22020096\n",
+      "/sys/fs/cgroup/system.slice/contactos-worker.service/memory.stat": "anon 20901888\nfile 0\nkernel 4096\nsock 65536\ninactive_file 0\nactive_file 0\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/system.slice/contactos-worker.service/memory.max": "max\n"
+    },
+    "systemctl": {
+      "contactos-worker.service": "Type=simple\nResult=success\nControlGroup=/system.slice/contactos-worker.service\nId=contactos-worker.service\nLoadState=loaded\nActiveState=active\nSubState=running\nFragmentPath=/etc/systemd/system/contactos-worker.service\nUnitFileState=enabled\n"
+    }
+  },
+  "antes": {
+    "archivos": {
+      "/sys/fs/cgroup/system.slice/contactos-worker.service/cpu.stat": "usage_usec 1000\nuser_usec 750\nsystem_usec 250\n"
+    }
+  },
+  "despues": {
+    "archivos": {
+      "/sys/fs/cgroup/system.slice/contactos-worker.service/cpu.stat": "usage_usec 9000\nuser_usec 6750\nsystem_usec 2250\n"
+    }
+  },
+  "historial": [
+    {
+      "entidad": "_pi",
+      "desde_min": 29957000,
+      "minutos": 11000,
+      "cpu_max": 10.0,
+      "ram_max_kb": 2400000
+    },
+    {
+      "entidad": "revistas-hd",
+      "desde_min": 29957000,
+      "minutos": 11000,
+      "cpu_max": 2.0,
+      "ram_max_kb": 200000
+    },
+    {
+      "entidad": "media-player",
+      "desde_min": 29957000,
+      "minutos": 11000,
+      "cpu_max": 0.5,
+      "ram_max_kb": 6200
+    },
+    {
+      "entidad": "sitio-pruebas",
+      "desde_min": 29957000,
+      "minutos": 11000,
+      "cpu_max": 0.5,
+      "ram_max_kb": 45000
+    },
+    {
+      "entidad": "contactos-worker",
+      "desde_min": 29957000,
+      "minutos": 11000,
+      "cpu_max": 0.5,
+      "ram_max_kb": 6200
+    }
+  ],
+  "esperado": {
+    "cpu": {
+      "pct": 2.0
+    },
+    "sistema": {
+      "cpu_pct": 1.7,
+      "ram_kb": 1168576,
+      "partes": [
+        {
+          "nombre": "docker.service",
+          "tipo": "usuario",
+          "estado": "activo",
+          "cpu_pct": 0.1,
+          "ram_kb": 90112
+        },
+        {
+          "nombre": "sitio-pruebas-base-1",
+          "tipo": "docker",
+          "estado": "activo",
+          "cpu_pct": 0.1,
+          "ram_kb": 51200
+        },
+        {
+          "nombre": "sitio-pruebas-tunel.service",
+          "tipo": "systemd",
+          "estado": "activo",
+          "cpu_pct": 0,
+          "ram_kb": 10240
+        },
+        {
+          "nombre": "sitio-pruebas-web-1",
+          "tipo": "docker",
+          "estado": "activo",
+          "cpu_pct": 0.05,
+          "ram_kb": 20480
+        }
+      ]
+    },
+    "proyectos": [
+      {
+        "id": "contactos",
+        "nombre": "contactos",
+        "orden": 5,
+        "estado": "activo",
+        "cpu_pct": 0.1,
+        "ram_kb": 20480,
+        "cache_kb": 0,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "contactos-worker.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0.1,
+            "ram_kb": 20480
+          }
+        ]
+      },
+      {
+        "id": "revistas-hd",
+        "nombre": "informes",
+        "orden": 1,
+        "estado": "activo",
+        "cpu_pct": 0.2,
+        "ram_kb": 210944,
+        "cache_kb": 11264,
+        "limite_kb": 524288,
+        "partes": [
+          {
+            "nombre": "media-player.service",
+            "tipo": "usuario",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 6144
+          },
+          {
+            "nombre": "revistas-hd-respaldo.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "revistas-hd-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          },
+          {
+            "nombre": "revistas-hd-v2.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0.2,
+            "ram_kb": 194560
+          },
+          {
+            "nombre": "revistas-hd.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,481 @@
+{
+  "casos": [
+    {
+      "nombre": "Tres fallas seguidas, y se recupera",
+      "entrada": [
+        {
+          "bien": {
+            "cpu_pct": 2.0,
+            "inventario_s": 4
+          }
+        },
+        {
+          "falla": "sin respuesta"
+        },
+        {
+          "falla": "sin respuesta"
+        },
+        {
+          "falla": "sin respuesta"
+        },
+        {
+          "falla": "sin respuesta"
+        },
+        {
+          "bien": {
+            "cpu_pct": 3.0,
+            "inventario_s": 4
+          }
+        }
+      ],
+      "esperado": [
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "Sin conexión",
+          "cpu": "2.0 %",
+          "atenuado": true,
+          "aviso": null,
+          "espera_s": 5
+        },
+        {
+          "estado": "Sin conexión",
+          "cpu": "2.0 %",
+          "atenuado": true,
+          "aviso": null,
+          "espera_s": 5
+        },
+        {
+          "estado": "En línea",
+          "cpu": "3.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        }
+      ]
+    },
+    {
+      "nombre": "Dos fallas y una buena: la cuenta vuelve a empezar",
+      "entrada": [
+        {
+          "bien": {
+            "cpu_pct": 2.0,
+            "inventario_s": 4
+          }
+        },
+        {
+          "falla": "sin respuesta"
+        },
+        {
+          "falla": "sin respuesta"
+        },
+        {
+          "bien": {
+            "cpu_pct": 2.5,
+            "inventario_s": 4
+          }
+        },
+        {
+          "falla": "sin respuesta"
+        },
+        {
+          "falla": "sin respuesta"
+        }
+      ],
+      "esperado": [
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.5 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.5 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.5 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        }
+      ]
+    },
+    {
+      "nombre": "Empieza fallando: no muestra ningún número",
+      "entrada": [
+        {
+          "falla": "sin respuesta"
+        },
+        {
+          "falla": "sin respuesta"
+        },
+        {
+          "falla": "sin respuesta"
+        },
+        {
+          "bien": {
+            "cpu_pct": 2.0,
+            "inventario_s": 4
+          }
+        }
+      ],
+      "esperado": [
+        {
+          "estado": "Conectando…",
+          "cpu": null,
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "Conectando…",
+          "cpu": null,
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "Sin conexión",
+          "cpu": null,
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 5
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        }
+      ]
+    },
+    {
+      "nombre": "Todo esto cuenta como falla",
+      "entrada": [
+        {
+          "bien": {
+            "cpu_pct": 2.0,
+            "inventario_s": 4
+          }
+        },
+        {
+          "falla": "código 500"
+        },
+        {
+          "falla": "JSON dañado"
+        },
+        {
+          "falla": "v es 2"
+        }
+      ],
+      "esperado": [
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "Sin conexión",
+          "cpu": "2.0 %",
+          "atenuado": true,
+          "aviso": null,
+          "espera_s": 5
+        }
+      ]
+    },
+    {
+      "nombre": "El inventario se quedó viejo y luego vuelve",
+      "entrada": [
+        {
+          "bien": {
+            "cpu_pct": 2.0,
+            "inventario_s": 60
+          }
+        },
+        {
+          "bien": {
+            "cpu_pct": 2.0,
+            "inventario_s": 61
+          }
+        },
+        {
+          "bien": {
+            "cpu_pct": 2.0,
+            "inventario_s": null
+          }
+        },
+        {
+          "bien": {
+            "cpu_pct": 2.0,
+            "inventario_s": 3
+          }
+        }
+      ],
+      "esperado": [
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": "La lista de proyectos puede estar desactualizada",
+          "espera_s": 2
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": "La lista de proyectos puede estar desactualizada",
+          "espera_s": 2
+        },
+        {
+          "estado": "En línea",
+          "cpu": "2.0 %",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        }
+      ]
+    },
+    {
+      "nombre": "Un dato que falta se ve «—», no como cero",
+      "entrada": [
+        {
+          "bien": {
+            "cpu_pct": null,
+            "inventario_s": 4
+          }
+        }
+      ],
+      "esperado": [
+        {
+          "estado": "En línea",
+          "cpu": "—",
+          "atenuado": false,
+          "aviso": null,
+          "espera_s": 2
+        }
+      ]
+    }
+  ],
+  "avisos": [
+    {
+      "nombre": "Todo bien",
+      "entrada": {
+        "temperatura": {
+          "cpu_c": 52.3
+        },
+        "voltaje_bajo": false,
+        "ram": {
+          "total_kb": 8000000,
+          "disponible_kb": 6600000
+        },
+        "inventario_s": 4
+      },
+      "esperado": []
+    },
+    {
+      "nombre": "Los cuatro, en orden",
+      "entrada": {
+        "temperatura": {
+          "cpu_c": 82.4
+        },
+        "voltaje_bajo": true,
+        "ram": {
+          "total_kb": 8000000,
+          "disponible_kb": 1000000
+        },
+        "inventario_s": null
+      },
+      "esperado": [
+        "Voltaje bajo: revisa la fuente de la Pi",
+        "La CPU está a 82 °C",
+        "Queda menos del 20 % de la RAM",
+        "La lista de proyectos puede estar desactualizada"
+      ]
+    },
+    {
+      "nombre": "80.0 °C todavía no avisa",
+      "entrada": {
+        "temperatura": {
+          "cpu_c": 80.0
+        },
+        "voltaje_bajo": false,
+        "ram": {
+          "total_kb": 8000000,
+          "disponible_kb": 6600000
+        },
+        "inventario_s": 4
+      },
+      "esperado": []
+    },
+    {
+      "nombre": "80.1 °C ya avisa",
+      "entrada": {
+        "temperatura": {
+          "cpu_c": 80.1
+        },
+        "voltaje_bajo": false,
+        "ram": {
+          "total_kb": 8000000,
+          "disponible_kb": 6600000
+        },
+        "inventario_s": 4
+      },
+      "esperado": [
+        "La CPU está a 80 °C"
+      ]
+    },
+    {
+      "nombre": "Justo 20 % de RAM no avisa",
+      "entrada": {
+        "temperatura": {
+          "cpu_c": 52.3
+        },
+        "voltaje_bajo": false,
+        "ram": {
+          "total_kb": 8000000,
+          "disponible_kb": 1600000
+        },
+        "inventario_s": 4
+      },
+      "esperado": []
+    },
+    {
+      "nombre": "Un kB menos sí",
+      "entrada": {
+        "temperatura": {
+          "cpu_c": 52.3
+        },
+        "voltaje_bajo": false,
+        "ram": {
+          "total_kb": 8000000,
+          "disponible_kb": 1599999
+        },
+        "inventario_s": 4
+      },
+      "esperado": [
+        "Queda menos del 20 % de la RAM"
+      ]
+    },
+    {
+      "nombre": "Inventario de 61 segundos",
+      "entrada": {
+        "temperatura": {
+          "cpu_c": 52.3
+        },
+        "voltaje_bajo": false,
+        "ram": {
+          "total_kb": 8000000,
+          "disponible_kb": 6600000
+        },
+        "inventario_s": 61
+      },
+      "esperado": [
+        "La lista de proyectos puede estar desactualizada"
+      ]
+    },
+    {
+      "nombre": "Sin sensores ni memoria no se inventa un aviso",
+      "entrada": {
+        "temperatura": {
+          "cpu_c": null
+        },
+        "voltaje_bajo": null,
+        "ram": {
+          "total_kb": 8000000,
+          "disponible_kb": null
+        },
+        "inventario_s": 4
+      },
+      "esperado": []
+    }
+  ],
+  "ejemplo": [
+    {"nombre": "Una Pi con seis proyectos, para dibujar las pantallas", "esperado": null, "entrada":
+{"v":1,"hora":1798086874,"agente":{"lenguaje":"go","version":"0.1.0"},
+"equipo":{"nombre":"pi-de-prueba","modelo":"Raspberry Pi 5","encendido_s":52140,"nucleos":4},
+"cpu":{"pct":2.1,"nucleos_pct":[1.9,2.4,2.0,2.1],"mhz":1500,"carga":[0.21,0.14,0.12]},
+"ram":{"total_kb":8255696,"usada_kb":1332208,"disponible_kb":6923488,"swap_usada_kb":0},
+"temperatura":{"cpu_c":52.3,"nvme_c":49.8},"ventilador_rpm":2266,"voltaje_bajo":false,
+"discos":[{"montaje":"/","total_kb":246415360,"usado_kb":72351744}],"disco_bps":{"lee":0,"escribe":12288},"red_bps":{"recibe":2048,"envia":5120},
+"capacidad":{"reserva_kb":1651139,"libre_ahora_kb":5272349,"pico_kb":2500000,"tipico_kb":205000,"caben":20,"limita":"ram","dias_medidos":7},
+"inventario_s":4,
+"sistema":{"cpu_pct":1.7,"ram_kb":796000,"partes":[{"nombre":"docker.service","tipo":"usuario","estado":"activo","cpu_pct":0.1,"ram_kb":90000}]},
+"proyectos":[
+{"id":"cliente-mensajes","nombre":"cliente-mensajes","orden":7,"estado":"activo","cpu_pct":0,"ram_kb":3200,"cache_kb":100,"limite_kb":null,"partes":[{"nombre":"cliente-mensajes.service","tipo":"usuario","estado":"activo","cpu_pct":0,"ram_kb":3200}]},
+{"id":"cursos-aula","nombre":"cursos","orden":2,"estado":"activo","cpu_pct":0.04,"ram_kb":105472,"cache_kb":80896,"limite_kb":6291456,"partes":[{"nombre":"cursos-aula-tunel.service","tipo":"systemd","estado":"activo","cpu_pct":0,"ram_kb":29696},{"nombre":"cursos-aula.service","tipo":"systemd","estado":"activo","cpu_pct":0.04,"ram_kb":75776}]},
+{"id":"media-player","nombre":"media-player","orden":6,"estado":"falla","cpu_pct":0,"ram_kb":6144,"cache_kb":0,"limite_kb":null,"partes":[{"nombre":"media-player-https.service","tipo":"usuario","estado":"falla","cpu_pct":0,"ram_kb":0},{"nombre":"media-player.service","tipo":"usuario","estado":"activo","cpu_pct":0,"ram_kb":6144}]},
+{"id":"revistas-hd","nombre":"revistas","orden":1,"estado":"activo","cpu_pct":0.2,"ram_kb":194560,"cache_kb":11264,"limite_kb":524288,"partes":[{"nombre":"revistas-hd-respaldo.service","tipo":"systemd","estado":"apagado","cpu_pct":0,"ram_kb":0},{"nombre":"revistas-hd-tunel.service","tipo":"systemd","estado":"activo","cpu_pct":0,"ram_kb":10240},{"nombre":"revistas-hd-v2.service","tipo":"systemd","estado":"activo","cpu_pct":0.2,"ram_kb":184320}]},
+{"id":"sitio-pruebas","nombre":"sitio-apps","orden":5,"estado":"incompleto","cpu_pct":0.2,"ram_kb":52224,"cache_kb":9000,"limite_kb":null,"partes":[{"nombre":"sitio-pruebas-base-1","tipo":"docker","estado":"activo","cpu_pct":0.2,"ram_kb":52224},{"nombre":"sitio-pruebas-tunel.service","tipo":"systemd","estado":"apagado","cpu_pct":0,"ram_kb":0}]},
+{"id":"tickets","nombre":"tickets","orden":8,"estado":"apagado","cpu_pct":0,"ram_kb":0,"cache_kb":0,"limite_kb":null,"partes":[]}]}}
+  ]
+}

@@ -1,0 +1,45 @@
+namespace pd_casos
+
+fn j(t: str) -> std.json.Value { std.json.decode<std.json.Value>(t) ?? .Null }
+
+test "se leen todos los casos de estado" {
+    provide { std.sys.Host } {
+        let nombres = de_estado()?
+        assert nombres.len() == 45
+        for n in nombres { assert estado(n)?.lecturas.len() > 0 }
+        let normal = estado("normal")?
+        assert normal.lecturas.len() == 2
+        assert normal.lecturas[1].ms == 2000
+        assert normal.lecturas[1].archivos.get_view_str("/proc/meminfo").is_some()
+        assert normal.lecturas[1].systemctl.is_some()
+        assert normal.historial.len() > 0
+        // Un caso con base trae lo de la base y su propio esperado.
+        let suelto = estado("contenedor-suelto")?
+        assert suelto.lecturas[0].archivos.get_view_str("/proc/stat").is_some()
+        assert suelto.historial.len() == normal.historial.len()
+        assert suelto.esperado != normal.esperado
+    }
+}
+
+test "una sección trae sus pruebas" {
+    provide { std.sys.Host } {
+        assert seccion("textos", "kb")?.len() > 5
+        assert (try seccion("textos", "no-existe")).is_err()
+    }
+}
+
+test "mezclar es un parche" {
+    let r = mezclar(j("{\"a\":1,\"b\":{\"c\":1,\"d\":[1,2]},\"e\":5}"), j("{\"b\":{\"d\":[3],\"x\":null,\"n\":{\"y\":null,\"z\":1}},\"e\":null}"))
+    std.r#test.assert_eq("parche", std.json.encode(r), "{\"a\":1,\"b\":{\"c\":1,\"d\":[3],\"n\":{\"z\":1}}}")
+}
+
+test "se compara solo lo esperado" {
+    let real = j("{\"a\":2.0,\"b\":[1,{\"c\":\"x\",\"d\":1}],\"e\":null}")
+    assert diferencias(j("{\"a\":2,\"b\":[1,{\"c\":\"x\"}],\"e\":null}"), real).is_empty()
+    assert diferencias(j("{\"a\":3}"), real).len() == 1
+    assert diferencias(j("{\"b\":[1]}"), real).len() == 1
+    assert diferencias(j("{\"b\":[1,{\"c\":\"y\",\"d\":2}]}"), real).len() == 2
+    assert diferencias(j("{\"z\":null}"), real).len() == 1
+    assert diferencias(j("{\"e\":0}"), real).len() == 1
+    assert diferencias(j("{\"a\":null}"), real).len() == 1
+}

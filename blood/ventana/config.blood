@@ -1,0 +1,97 @@
+namespace pd_ventana
+
+/// Los temas de la ventana. El primero sigue al de Windows.
+pub const TEMA_WINDOWS: str = "windows"
+pub const TEMA_CLARO: str = "claro"
+pub const TEMA_OSCURO: str = "oscuro"
+
+/// El puerto del agente de Blood.
+const PUERTO: str = "8141"
+
+/// Lo que la ventana recuerda.
+@derive(Eq, Show, std.Json)
+pub struct Config {
+    pub direccion: str = ""
+    pub tema: str = TEMA_WINDOWS
+}
+
+/// Algo que la persona debe saber, ya explicado.
+@derive(Eq, Show)
+pub struct Problema { pub que: str }
+
+/// Una configuración que siempre sirve, y el problema que hubo al leerla, si hubo.
+pub fn leer_config(ruta: str) -> (Config, str) needs { std.sys.Fs } {
+    let c = try { std.json.decode<Config>(std.sys.Fs.read_text(ruta)?)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return (Config {}, "")
+        std.sys.IoError { .. } => return (Config {}, "no se pudo leer la configuración guardada")
+        _ => return (Config {}, "la configuración guardada está dañada: escribe la dirección otra vez")
+    }
+    c.direccion = direccion(c.direccion) ?? ""
+    if c.tema != TEMA_CLARO && c.tema != TEMA_OSCURO { c.tema = TEMA_WINDOWS.clone() }
+    (c, "")
+}
+
+/// Escribe en un temporal y lo renombra, para no dejar el archivo a medias.
+pub fn Config.guardar(c: Config, ruta: str) needs { std.sys.Fs } fails { Problema } {
+    let nuevo = "$ruta.nuevo"
+    try {
+        std.sys.Fs.make_dir_all(carpeta(ruta))?
+        std.sys.Fs.write(nuevo, std.bytes.of_str("${std.json.encode(c)}\n"))?
+        std.sys.Fs.rename(nuevo, ruta)?
+    } catch {
+        std.sys.IoError { .. } => {
+            let _ = try std.sys.Fs.remove(nuevo)
+            fail Problema { que: "no se pudo guardar la configuración en $ruta" }
+        }
+    }
+}
+
+fn carpeta(ruta: str) -> str {
+    for i in 0..ruta.len() {
+        let j = ruta.len() - 1 - i
+        let b = ruta.byte(j)
+        if b == 92 || b == 47 { return ruta[0..j] } // \ y /
+    }
+    "."
+}
+
+/// Revisa lo que se escribió y le agrega el puerto si falta.
+pub fn direccion(escrito: str) -> str fails { Problema } {
+    let s = std.text.trim(escrito)
+    if s.starts_with("http://") { s = s[7..].clone() }
+    if s.ends_with("/") { s = s[0..s.len() - 1].clone() }
+    if s.is_empty() { fail Problema { que: "escribe la dirección de la Pi" } }
+    let equipo = s.clone()
+    let puerto = PUERTO.clone()
+    if !es_ip(s) && s.contains(":") {
+        let ultimo = std.text.rfind(s, ":") ?? 0
+        let antes = s[0..ultimo].clone()
+        puerto = s[ultimo + 1..].clone()
+        if antes.starts_with("[") && antes.ends_with("]") { equipo = antes[1..antes.len() - 1].clone() } else if antes.contains(":") { fail mal_escrita() } else { equipo = antes.clone() }
+    }
+    let n = std.text.parse_u64(puerto) ?? 0
+    if n == 0 || n > 65535 { fail Problema { que: "el puerto debe ser un número entre 1 y 65535" } }
+    if !es_ip(equipo) {
+        if solo_numeros(equipo) { fail Problema { que: "la dirección IP está incompleta o mal escrita" } }
+        if !es_nombre(equipo) { fail mal_escrita() }
+    }
+    // La biblioteca de red solo sabe conectarse por IPv4.
+    if equipo.contains(":") { fail Problema { que: "la dirección debe ser IPv4, como 100.64.0.1" } }
+    "$equipo:$n"
+}
+
+fn mal_escrita() -> Problema { Problema { que: "la dirección debe ser como 100.64.0.1 o 100.64.0.1:$PUERTO" } }
+
+fn es_ip(s: str) -> bool { (try std.sys.IpAddr.parse(s)).is_ok() }
+
+fn solo_numeros(s: str) -> bool {
+    for b in std.bytes.of_str(s) { if !std.text.is_ascii_digit(b) && b != 46 { return false } }
+    !s.is_empty()
+}
+
+fn es_nombre(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    if b.is_empty() { return false }
+    for x in b { if !std.text.is_ascii_alnum(x) && x != 45 && x != 46 { return false } }
+    std.text.is_ascii_alnum(b[0]) && std.text.is_ascii_alnum(b[b.len() - 1])
+}

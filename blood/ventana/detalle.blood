@@ -1,0 +1,230 @@
+namespace pd_ventana
+
+const ALTO_GRAFICA: f32 = 110.0
+const ANCHO_ESCALA: f32 = 58.0
+
+fn detalle(mut v: ui.View<Msg>, a: App, e: pd_formato.Estado, id: str, p: Paleta) {
+    let es_pi = id == pd_formato.PI
+    let cual: Option<u64> = if es_pi { .None } else { proyecto_de(e, id) }
+    v.row("zona", a.caja_zona()) { mut v =>
+        v.scroll(a.clave_lista(), a.caja_lista()) { mut v =>
+            v.col("detalle", ui.Box { pad: ui.Insets.xy(AIRE, 0.0) }) { mut v =>
+                v.row("rangos", ui.Box { gap: 8.0, pad: ui.Insets { top: 4.0 } }) { mut v =>
+                    for i in 0..RANGOS.len() { boton(mut v, RANGOS[i].nombre, RANGOS[i].nombre, i == a.detalle.rango, p, .Rango { cual: i }) }
+                }
+                if cual is .Some(i) {
+                    let (estado, tono) = p.de_estado(e.proyectos[i].estado)
+                    if !estado.is_empty() { suelto(mut v, "estado", estado, tono) }
+                } else if !es_pi { suelto(mut v, "estado", "Este proyecto ya no está en la Pi", p.aviso) }
+                let (dice, tono) = a.mensaje_del_historial(p)
+                suelto(mut v, "mensaje", dice, tono)
+                alto(mut v, "e1", 14.0)
+                let todas = a.graficas()
+                for i in 0..todas.len() {
+                    grafica(mut v, a, todas[i], p)
+                    v.spacer("e-g$i", .Fill, .Fixed { pt: 24.0 })
+                }
+                if es_pi { pares(mut v, a, datos_de_la_pi(e), p) } else if cual is .Some(i) { datos_del_proyecto(mut v, a, e, e.proyectos[i], p) }
+                alto(mut v, "fin", 20.0)
+            }
+        }
+        desplazamiento(mut v, a, p)
+    }
+}
+
+fn suelto(mut v: ui.View<Msg>, key: str, t: str, c: ui.Color) {
+    v.col(key, ui.Box { pad: ui.Insets { top: 10.0 } }) { mut v => parrafo(mut v, "t", t, 13.0, c) }
+}
+
+fn App.mensaje_del_historial(a: App, p: Paleta) -> (str, ui.Color) {
+    let d = a.detalle
+    if RANGOS[d.rango].segundos == 0 { return ("Una lectura cada 2 segundos", p.secundario) }
+    if !d.problema.is_empty() { return ("⚠ ${d.problema}", p.aviso) }
+    let .Some(h) = d.datos else { return ("Trayendo el historial…", p.secundario) }
+    if h.puntos.is_empty() { return ("Aún no hay datos de este periodo", p.secundario) }
+    ("La línea es el promedio y la sombra llega hasta el máximo", p.secundario)
+}
+
+/// Pone el título, la gráfica y sus orillas.
+fn grafica(mut v: ui.View<Msg>, a: App, g: Grafica, p: Paleta) {
+    let w = std.num.max(a.ancho - 2.0 * a.margen() - ANCHO_ESCALA - AIRE, 40.0)
+    let c = if g.de_la_pi { p.acento } else { p.de_proyecto(g.orden) }
+    let leida: Option<str> = .None
+    if a.detalle.sobre is .Some(hora) && g.leer(hora) is .Some(s) { leida = .Some("${a.texto_hora(hora)} · $s") }
+    v.col(g.medida.titulo(), ui.Box {}) { mut v =>
+        v.row("titulo", ui.Box { gap: 16.0 }) { mut v =>
+            texto(mut v, "que", g.medida.titulo(), 13.0, p.texto, true)
+            resto(mut v, "r")
+            if leida is .Some(s) { texto(mut v, "lectura", s, 13.0, p.secundario) } else {
+                if !g.ahora.is_empty() { texto(mut v, "ahora", "ahora ${g.ahora}", 13.0, p.secundario) }
+                if extremos(g.lecturas) is .Some(x) { texto(mut v, "maximo", "máx. ${g.medida.escribir(.Some(x.1))}", 13.0, p.secundario) }
+            }
+        }
+        alto(mut v, "e1", 8.0)
+        v.row("trazo", ui.Box { gap: AIRE }) { mut v =>
+            v.stack("area", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: ALTO_GRAFICA } }) { mut v => trazar(mut v, g, w, a.escala, c, a.detalle.sobre, p) }
+            v.col("escala", ui.Box { w: .Fixed { pt: ANCHO_ESCALA }, h: .Fixed { pt: ALTO_GRAFICA }, justify: .SpaceBetween }) { mut v =>
+                corto(mut v, "tope", g.medida.orilla(g.tope), 11.0, p.secundario)
+                corto(mut v, "piso", g.medida.orilla(g.piso), 11.0, p.secundario)
+            }
+        }
+        alto(mut v, "e2", 4.0)
+        v.row("horas", ui.Box { w: .Fixed { pt: w } }) { mut v =>
+            texto(mut v, "inicio", RANGOS[a.detalle.rango].inicio, 11.0, p.secundario)
+            resto(mut v, "r")
+            texto(mut v, "fin", "ahora", 11.0, p.secundario)
+        }
+    }
+}
+
+/// Cuántos segmentos lleva cada lienzo. Blood admite 256 trazos y 128 triángulos en uno.
+const POR_LIENZO: u64 = 60
+const GRUESO: f32 = 1.75
+
+fn trazar(mut v: ui.View<Msg>, g: Grafica, w: f32, escala: f32, c: ui.Color, sobre: Option<i64>, p: Paleta) {
+    let alturas: [f32; 3] = [0.0, (ALTO_GRAFICA - 1.0) / 2.0, ALTO_GRAFICA - 1.0]
+    for i in 0..3 {
+        v.col_at("linea", i, ui.Box { pad: ui.Insets { top: alturas[i] } }) { mut v => cuadro(mut v, "l", .Fill, .Fixed { pt: 1.0 }, p.linea) }
+    }
+    if g.hasta <= g.desde || g.tope <= g.piso { return }
+    let todo = ui.Size { w, h: ALTO_GRAFICA }
+    let trazo = ui.canvas.StrokeStyle { width: GRUESO, ink: c, caps: ui.CAP_ROUND }
+    let n: u64 = 0
+    for t in tramos(g.lecturas, g.corte) {
+        if t.1 - t.0 == 1 {
+            // Una lectura sola no hace línea.
+            let q = g.en(g.lecturas[t.0], g.lecturas[t.0].valor, w)
+            v.canvas_static("punto$n", todo) { mut x => x.line(q, q, ui.canvas.StrokeStyle { width: GRUESO * 2.0, ink: c, caps: ui.CAP_ROUND }) }
+            n += 1
+            continue
+        }
+        if g.lecturas.any({ x => x.maximo.is_some() }) {
+            let q = columnas(g, t.0, t.1, w, escala)
+            let i: u64 = 1
+            while i < q.len() {
+                let fin = std.num.min(i + POR_LIENZO, q.len())
+                v.canvas_static("sombra$n", todo) { mut x => for j in i..fin { sombra(mut x, q[j - 1], q[j], c.with_alpha(0.33)) } }
+                n += 1
+                i = fin
+            }
+        }
+        let i = t.0 + 1
+        while i < t.1 {
+            let fin = std.num.min(i + POR_LIENZO, t.1)
+            v.canvas_static("tramo$n", todo) { mut x =>
+                for j in i..fin { x.line(g.en(g.lecturas[j - 1], g.lecturas[j - 1].valor, w), g.en(g.lecturas[j], g.lecturas[j].valor, w), trazo) }
+            }
+            n += 1
+            i = fin
+        }
+    }
+    let .Some(hora) = sobre else { return }
+    for x in g.lecturas {
+        if x.hora != hora || x.valor.is_none() { continue }
+        let q = g.en(x, x.valor, w)
+        v.canvas_static("sobre", todo) { mut l =>
+            l.line(ui.canvas.Pt.new(q.x, 0.0), ui.canvas.Pt.new(q.x, ALTO_GRAFICA), ui.canvas.StrokeStyle { width: 1.0, ink: p.secundario })
+            l.line(q, q, ui.canvas.StrokeStyle { width: 12.0, ink: p.fondo, caps: ui.CAP_ROUND })
+            l.line(q, q, ui.canvas.StrokeStyle { width: 8.0, ink: c, caps: ui.CAP_ROUND })
+        }
+    }
+}
+
+/// Una orilla de la sombra: del promedio al máximo, en puntos desde arriba.
+@derive(Copy)
+struct Columna { x: f32, bajo: f32, alto: f32 }
+
+/// Las orillas de la sombra de un tramo, en pixeles completos. Si una cayera a la mitad de un
+/// pixel, a veces no lo pintaría ninguno de sus dos lados y se vería una raya. Lo que cae en el
+/// mismo pixel se junta sin perder el máximo.
+fn columnas(g: Grafica, desde: u64, hasta: u64, w: f32, escala: f32) -> Vec<Columna> {
+    let r: Vec<Columna> = []
+    for i in desde..hasta {
+        let l = g.lecturas[i]
+        let p = g.en(l, l.valor, w)
+        let q = g.en(l, if l.maximo.is_some() { l.maximo } else { l.valor }, w)
+        let x = (p.x * escala).round() / escala
+        let n = r.len()
+        if n > 0 && r[n - 1].x == x {
+            r[n - 1].bajo = std.num.max(r[n - 1].bajo, p.y)
+            r[n - 1].alto = std.num.min(r[n - 1].alto, q.y)
+        } else { r.push(Columna { x, bajo: p.y, alto: q.y }) }
+    }
+    r
+}
+
+fn sombra(mut x: ui.canvas.Ctx, a: Columna, b: Columna, tinta: ui.Color) {
+    let abajo = ui.canvas.Pt.new(a.x, a.bajo)
+    let arriba = ui.canvas.Pt.new(b.x, b.alto)
+    x.tri_solid(abajo, ui.canvas.Pt.new(a.x, a.alto), arriba, tinta, ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_CA)
+    x.tri_solid(abajo, arriba, ui.canvas.Pt.new(b.x, b.bajo), tinta, ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC)
+}
+
+/// Dónde cae un valor de una lectura.
+fn Grafica.en(g: Grafica, x: Lectura, valor: Option<f64>, w: f32) -> ui.canvas.Pt {
+    let f = std.f64.clamp(((valor ?? g.piso) - g.piso) / (g.tope - g.piso), 0.0, 1.0).to_f32()
+    let avance = ((x.hora - g.desde).to_f64() / (g.hasta - g.desde).to_f64()).to_f32()
+    ui.canvas.Pt.new(w * avance, GRUESO / 2.0 + (ALTO_GRAFICA - GRUESO) * (1.0 - f))
+}
+
+pub struct Par { pub nombre: str, pub valor: str, pub aviso: bool = false }
+
+fn par(nombre: str, valor: str) -> Par { Par { nombre: nombre.clone(), valor: valor.clone() } }
+
+/// Nombres y valores en dos columnas, o en una si la ventana es angosta.
+fn pares(mut v: ui.View<Msg>, a: App, d: Vec<Par>, p: Paleta) {
+    let columnas: u64 = if a.angosta() { 1 } else { 2 }
+    let alturas = (d.len() + columnas - 1) / columnas
+    v.row("pares", ui.Box { gap: 20.0 }) { mut v =>
+        for c in 0..columnas {
+            v.col_ix(c, ui.Box {}) { mut v =>
+                for i in c * alturas..std.num.min((c + 1) * alturas, d.len()) {
+                    v.row(d[i].nombre, ui.Box { align: .Center, h: .Fixed { pt: 28.0 }, gap: 8.0 }) { mut v =>
+                        let st = v.style(ui.Style { color: .Some(p.secundario), font: letra(13.0, false) })
+                        v.text_box("nombre", d[i].nombre, .Fixed { pt: 120.0 }, .Fixed { pt: alto_de(13.0) }, st)
+                        corto(mut v, "valor", d[i].valor, 13.0, if d[i].aviso { p.aviso } else { p.texto })
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn juntos(v: Vec<str>) -> str { if v.is_empty() { NADA.clone() } else { std.text.join(v, " · ") } }
+
+fn con_unidad(v: Option<i64>, unidad: str) -> str { if v is .Some(x) { "$x $unidad" } else { NADA.clone() } }
+
+pub fn datos_de_la_pi(e: pd_formato.Estado) -> Vec<Par> {
+    let voltaje = if e.voltaje_bajo is .Some(bajo) { if bajo { Par { nombre: "Voltaje", valor: "⚠ bajo", aviso: true } } else { par("Voltaje", "normal") } } else { par("Voltaje", NADA) }
+    let r: Vec<Par> = [
+        par("Núcleos", juntos([porcentaje(x) for x in e.cpu.nucleos_pct])), par("Frecuencia", con_unidad(e.cpu.mhz, "MHz"))
+        par("Carga", juntos([std.text.fmt_f64_fixed(x, 2) for x in e.cpu.carga])), par("Encendida", encendido(e.equipo.encendido_s))
+        par("RAM total", kb(e.ram.total_kb)), par("Swap usada", kb(e.ram.swap_usada_kb)), par("Disco NVMe", temperatura(e.temperatura.nvme_c))
+        par("Ventilador", con_unidad(e.ventilador_rpm, "rpm"))]
+    r.push(move voltaje)
+    for d in e.discos {
+        let hay = d.usado_kb.is_some() && d.total_kb.is_some()
+        r.push(par("Disco ${d.montaje}", if hay { "${kb(d.usado_kb)} de ${kb(d.total_kb)}" } else { NADA.clone() }))
+    }
+    r.push(par("Disco lee", velocidad(e.disco_bps.lee)))
+    r.push(par("Disco escribe", velocidad(e.disco_bps.escribe)))
+    r.push(par("Red recibe", velocidad(e.red_bps.recibe)))
+    r.push(par("Red envía", velocidad(e.red_bps.envia)))
+    r
+}
+
+fn datos_del_proyecto(mut v: ui.View<Msg>, a: App, e: pd_formato.Estado, x: pd_formato.Proyecto, p: Paleta) {
+    let limite = if x.limite_kb.is_some() { kb(x.limite_kb) } else { "sin límite" }
+    pares(mut v, a, [par("Caché", kb(x.cache_kb)), par("Límite", limite)], p)
+    if x.limite_kb is .Some(l) && e.capacidad.libre_ahora_kb is .Some(libre) && l > libre {
+        suelto(mut v, "limite", "⚠ Su límite de memoria es $limite, más que la RAM libre", p.aviso)
+    }
+    if x.partes.is_empty() { return }
+    alto(mut v, "e2", 18.0)
+    v.row("titulos", ui.Box { align: .End }) { mut v =>
+        corto(mut v, "t", "Partes", 13.0, p.texto, true)
+        titulos(mut v, p)
+    }
+    alto(mut v, "e3", 4.0)
+    v.col("partes", ui.Box {}) { mut v => for i in 0..x.partes.len() { parte(mut v, i, x.partes[i], 0.0, true, p) } }
+}

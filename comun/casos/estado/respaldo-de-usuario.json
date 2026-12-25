@@ -1,0 +1,110 @@
+{
+  "descripcion": "Un respaldo del usuario aparece en el inventario nuevo. El anterior es de hace 10 segundos, así que su CPU se reparte entre 10.",
+  "base": "normal",
+  "antes": {
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": {
+        "hora": 1798086864,
+        "servicios": [
+          {
+            "id": "docker.service",
+            "tipo": "notify",
+            "activo": "active",
+            "sub": "running",
+            "habilitado": "enabled",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/docker.service"
+          },
+          {
+            "id": "media-player.service",
+            "tipo": "simple",
+            "activo": "active",
+            "sub": "running",
+            "habilitado": "enabled",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/media-player.service"
+          },
+          {
+            "id": "tickets-respaldo.service",
+            "tipo": "oneshot",
+            "activo": "inactive",
+            "sub": "dead",
+            "habilitado": "static",
+            "resultado": "success",
+            "cgroup": ""
+          }
+        ]
+      }
+    }
+  },
+  "despues": {
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": {
+        "hora": 1798086874,
+        "servicios": [
+          {
+            "id": "docker.service",
+            "tipo": "notify",
+            "activo": "active",
+            "sub": "running",
+            "habilitado": "enabled",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/docker.service"
+          },
+          {
+            "id": "media-player.service",
+            "tipo": "simple",
+            "activo": "active",
+            "sub": "running",
+            "habilitado": "enabled",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/media-player.service"
+          },
+          {
+            "id": "tickets-respaldo.service",
+            "tipo": "oneshot",
+            "activo": "activating",
+            "sub": "start",
+            "habilitado": "static",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/tickets-respaldo.service"
+          }
+        ]
+      },
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/tickets-respaldo.service/memory.current": "22020096\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/tickets-respaldo.service/memory.stat": "anon 20901888\nfile 0\nkernel 4096\nsock 65536\ninactive_file 0\nactive_file 0\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/tickets-respaldo.service/memory.max": "max\n",
+      "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/tickets-respaldo.service/cpu.stat": "usage_usec 4000000\nuser_usec 3000000\nsystem_usec 1000000\n"
+    }
+  },
+  "esperado": {
+    "inventario_s": 0,
+    "proyectos": [
+      {
+        "id": "media-player"
+      },
+      {
+        "id": "revistas-hd"
+      },
+      {
+        "id": "sitio-pruebas"
+      },
+      {
+        "id": "tickets",
+        "nombre": "tickets",
+        "estado": "activo",
+        "cpu_pct": 10.0,
+        "ram_kb": 20480,
+        "partes": [
+          {
+            "nombre": "tickets-respaldo.service",
+            "tipo": "usuario",
+            "estado": "activo",
+            "cpu_pct": 10.0,
+            "ram_kb": 20480
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,49 @@
+namespace pd_agente
+
+pub const USO: str = """
+    Uso: pi-dashboard-blood -escuchar IP:puerto [-datos carpeta] [-inventario archivo] [-proyectos archivo]
+
+      -escuchar     dirección y puerto, por ejemplo 127.0.0.1:8141
+      -datos        carpeta del historial (/var/lib/pi-dashboard-blood)
+      -inventario   archivo del inventario (/run/pi-dashboard/inventario.json)
+      -proyectos    archivo con los nombres de los proyectos (/etc/pi-dashboard/proyectos.json)
+    """
+
+pub struct Opciones { pub escuchar: str, pub direccion: u32, pub puerto: u16, pub datos: str, pub inventario: str, pub proyectos: str }
+
+pub struct MalosArgumentos {}
+
+/// Entiende «-datos x», «-datos=x» y con dos guiones, como el agente de Go.
+pub fn Opciones.leer(args: Vec<str>) -> Opciones fails { MalosArgumentos } {
+    let o = Opciones { escuchar: "", direccion: 0, puerto: 0, datos: "/var/lib/pi-dashboard-blood", inventario: RUTA_INVENTARIO, proyectos: RUTA_PROYECTOS }
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if !a.starts_with("-") { fail MalosArgumentos {} }
+        let nombre = a[if a.starts_with("--") { 2 } else { 1 }..a.len()].clone()
+        let v = ""
+        if (try std.text.split_once(nombre, "=")) is .Ok(p) {
+            v = p.after.clone()
+            nombre = p.before.clone()
+        } else {
+            i += 1
+            if i >= args.len() { fail MalosArgumentos {} }
+            v = args[i].clone()
+        }
+        match nombre {
+            "escuchar" => o.escuchar = move v
+            "datos" => o.datos = move v
+            "inventario" => o.inventario = move v
+            "proyectos" => o.proyectos = move v
+            _ => fail MalosArgumentos {}
+        }
+        i += 1
+    }
+    let p = try { std.text.split_once(o.escuchar, ":")? } catch { _ => fail MalosArgumentos {} }
+    let ip = try { std.sys.Ipv4Addr.parse(p.before)? } catch { _ => fail MalosArgumentos {} }
+    let puerto = a_numero(p.after) ?? 0
+    if puerto < 1 || puerto > 65_535 { fail MalosArgumentos {} }
+    o.direccion = ip.addr
+    o.puerto = puerto.to_u16()
+    o
+}

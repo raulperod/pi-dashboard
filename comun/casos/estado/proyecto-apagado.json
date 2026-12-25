@@ -1,0 +1,131 @@
+{
+  "descripcion": "Los contenedores se apagaron a mano. Docker conserva la salud «unhealthy», pero ya no cuenta.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": {
+        "contenedores": [
+          {
+            "id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "nombre": "sitio-pruebas-base-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": "healthy",
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "2222222222222222222222222222222222222222222222222222222222222222",
+            "nombre": "sitio-pruebas-web-1",
+            "grupo": "sitio-pruebas",
+            "estado": "running",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "3333333333333333333333333333333333333333333333333333333333333333",
+            "nombre": "tickets-api-1",
+            "grupo": "tickets",
+            "estado": "exited",
+            "salud": "unhealthy",
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 137,
+            "politica": "unless-stopped"
+          },
+          {
+            "id": "4444444444444444444444444444444444444444444444444444444444444444",
+            "nombre": "tickets-db-1",
+            "grupo": "tickets",
+            "estado": "exited",
+            "salud": null,
+            "reinicios": 0,
+            "sin_memoria": false,
+            "salida": 0,
+            "politica": "unless-stopped"
+          }
+        ],
+        "servicios": [
+          {
+            "id": "docker.service",
+            "tipo": "notify",
+            "activo": "active",
+            "sub": "running",
+            "habilitado": "enabled",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/docker.service"
+          },
+          {
+            "id": "media-player.service",
+            "tipo": "simple",
+            "activo": "active",
+            "sub": "running",
+            "habilitado": "enabled",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/media-player.service"
+          },
+          {
+            "id": "tickets-respaldo.service",
+            "tipo": "oneshot",
+            "activo": "inactive",
+            "sub": "dead",
+            "habilitado": "static",
+            "resultado": "success",
+            "cgroup": ""
+          }
+        ]
+      }
+    }
+  },
+  "esperado": {
+    "proyectos": [
+      {
+        "id": "media-player"
+      },
+      {
+        "id": "revistas-hd"
+      },
+      {
+        "id": "sitio-pruebas"
+      },
+      {
+        "id": "tickets",
+        "nombre": "tickets",
+        "orden": 4,
+        "estado": "apagado",
+        "cpu_pct": 0,
+        "ram_kb": 0,
+        "cache_kb": 0,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "tickets-api-1",
+            "tipo": "docker",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "tickets-db-1",
+            "tipo": "docker",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "tickets-respaldo.service",
+            "tipo": "usuario",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      }
+    ]
+  }
+}

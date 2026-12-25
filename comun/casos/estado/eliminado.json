@@ -1,0 +1,61 @@
+{
+  "descripcion": "«notas» se borró hace 3 días y sigue en la lista. «viejo» no aparece porque pasó de 30 días, pero su número no se reutiliza.",
+  "base": "normal",
+  "historial": [
+    {
+      "entidad": "_pi",
+      "desde_min": 29957000,
+      "minutos": 11000,
+      "cpu_max": 10.0,
+      "ram_max_kb": 2400000
+    },
+    {
+      "entidad": "revistas-hd",
+      "desde_min": 29957000,
+      "minutos": 11000,
+      "cpu_max": 2.0,
+      "ram_max_kb": 200000
+    },
+    {
+      "entidad": "notas",
+      "desde_min": 29960000,
+      "minutos": 3700,
+      "cpu_max": 1.0,
+      "ram_max_kb": 40000
+    },
+    {
+      "entidad": "viejo",
+      "desde_min": 29920000,
+      "minutos": 100,
+      "cpu_max": 1.0,
+      "ram_max_kb": 40000
+    }
+  ],
+  "esperado": {
+    "proyectos": [
+      {
+        "id": "media-player",
+        "orden": 4
+      },
+      {
+        "id": "notas",
+        "nombre": "notas",
+        "orden": 2,
+        "estado": "apagado",
+        "cpu_pct": 0,
+        "ram_kb": 0,
+        "cache_kb": 0,
+        "limite_kb": null,
+        "partes": []
+      },
+      {
+        "id": "revistas-hd",
+        "orden": 1
+      },
+      {
+        "id": "sitio-pruebas",
+        "orden": 5
+      }
+    ]
+  }
+}

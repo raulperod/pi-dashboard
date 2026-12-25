@@ -1,0 +1,130 @@
+namespace pd_agente
+
+priv fn central(estado: Option<str>) -> Central needs { std.sys.Fs } {
+    let (h, _) = Historial.abrir("", HORA)
+    let c = Central.nueva(Lector.nuevo(move h, "prueba"))
+    c.ultimo = estado.clone()
+    c
+}
+
+priv fn cuerpo(r: http.Response) -> str {
+    match r.body {
+        .Text(t) => t.clone()
+        .Bytes(b) => std.text.from_utf8_lossy(b)
+        _ => ""
+    }
+}
+
+priv fn llamar(mut c: Central, metodo: http.Method, ruta: str) -> http.Response needs { std.sys.Fs } {
+    let partes = std.text.splitn(ruta, "?", 2)
+    let x = con_archivos(Map.new())
+    provide { Fuente.Caso(x) } { c.contestar(metodo, partes[0], if partes.len() > 1 { partes[1].clone() } else { "" }, 1000, HORA) }
+}
+
+test "cada ruta contesta lo suyo" {
+    provide { std.sys.Host } {
+        let c = central(.Some("{\"v\":1}"))
+        for x in [
+            ("/v1/estado", "application/json"), ("/v1/estado?x=1", "application/json"), ("/v1/procesos", "application/json")
+            ("/v1/historial?entidad=_pi&desde=1798000440&hasta=1798086840", "application/json"), ("/v1/salud", "text/plain; charset=utf-8")
+        ] {
+            let r = llamar(mut c, .Get, x.0)
+            std.r#test.assert_eq(x.0, r.status.to_u64(), 200u64)
+            std.r#test.assert_eq(x.0, r.content_type, x.1)
+            std.r#test.assert_eq(x.0, r.header("Cache-Control") ?? "", "no-store")
+        }
+        assert cuerpo(llamar(mut c, .Get, "/v1/salud")) == "ok"
+        assert cuerpo(llamar(mut c, .Get, "/v1/estado")) == "{\"v\":1}"
+    }
+}
+
+test "una ruta que no existe da 404 y otro método, 405" {
+    provide { std.sys.Host } {
+        let c = central(.Some("{\"v\":1}"))
+        for ruta in ["/", "/v1/nada", "/v1/estado/", "//v1/estado", "/V1/estado", "/v1/../v1/estado", ""] {
+            std.r#test.assert_eq(ruta, llamar(mut c, .Get, ruta).status.to_u64(), 404u64)
+            std.r#test.assert_eq(ruta, llamar(mut c, .Post, ruta).status.to_u64(), 404u64)
+        }
+        for ruta in ["/v1/estado", "/v1/procesos", "/v1/historial", "/v1/salud"] {
+            for m in [http.Method.Head, .Post, .Delete, .Options, .Put] {
+                let r = llamar(mut c, m, ruta)
+                std.r#test.assert_eq(ruta, r.status.to_u64(), 405u64)
+                std.r#test.assert_eq(ruta, r.header("Allow") ?? "", "GET")
+            }
+        }
+    }
+}
+
+test "antes de la primera lectura contesta 503" {
+    provide { std.sys.Host } {
+        let c = central(.None)
+        assert llamar(mut c, .Get, "/v1/estado").status == 503
+    }
+}
+
+// Los códigos salen de los casos; las respuestas completas se prueban con el historial.
+test "los códigos del historial" {
+    provide { std.sys.Host } {
+        for p in pd_casos.seccion("historial", "consulta")? {
+            let e = pd_casos.convertir<ConsultaJson>(p.entrada)?
+            let c = central(.None)
+            for id in e.entidades { c.l.h.orden(id) }
+            let r = llamar(mut c, .Get, "/v1/historial?${e.consulta}")
+            std.r#test.assert_eq(p.nombre, r.status.to_i64(), pd_casos.convertir<i64>(pd_casos.campo(p.esperado, "codigo"))?)
+            if r.status == 200 {
+                let h = std.json.decode<pd_formato.Historial>(cuerpo(r))?
+                std.r#test.assert_eq(p.nombre, h.desde, pd_casos.convertir<i64>(pd_casos.campo(p.esperado, "desde"))?)
+            }
+        }
+        let c = central(.None)
+        for q in ["", "entidad=_pi&desde=1&hasta=99999999999999999999", "entidad=_pi&desde=-60&hasta=60", "entidad=_pi&desde=1.5&hasta=60", "%zz", "entidad=&desde=1&hasta=60"] {
+            std.r#test.assert_eq(q, llamar(mut c, .Get, "/v1/historial?$q").status.to_u64(), 400u64)
+        }
+        assert llamar(mut c, .Get, "/v1/historial?entidad=%5Fpi&desde=60&hasta=120").status == 200
+    }
+}
+
+test "un error del disco no enseña rutas" {
+    provide { std.sys.Host } {
+        let t = carpeta()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let (h, _) = Historial.abrir(t.path(), HORA)
+        let c = Central.nueva(Lector.nuevo(move h, "prueba"))
+        std.sys.Fs.make_dir_all(t.join("2026-12-01.bin")?)?
+        let r = llamar(mut c, .Get, "/v1/historial?entidad=_pi&desde=${HORA - 23 * DIA}&hasta=$HORA")
+        assert r.status == 500
+        std.r#test.assert_eq("cuerpo", cuerpo(r), "no se pudo leer el historial")
+    }
+}
+
+test "cada aviso se escribe una sola vez" {
+    let a = Avisos.nuevos()
+    let dijo: Vec<str> = []
+    for x in [
+        ("historial", "disco lleno"), ("historial", "disco lleno"), ("servicios", "no contestó"), ("historial", "sin permiso"), ("historial", "")
+        ("historial", ""), ("historial", "disco\nlleno")
+    ] {
+        if a.poner(x.0, x.1) is .Some(t) { dijo.push(t.clone()) }
+    }
+    assert dijo == ["historial: disco lleno", "servicios: no contestó", "historial: sin permiso", "historial: ya funciona", "historial: disco; lleno"]
+}
+
+test "la salida de systemctl se reparte por servicio" {
+    let r = separar_servicios("Id=a.service\nLoadState=loaded\n\nId=b.service\nLoadState=masked\n", 2)?
+    assert r[0].contains("loaded")
+    assert r[1].contains("masked") && !r[1].contains("loaded")
+    // Si faltan respuestas no se sabe de quién es cada una.
+    assert (try separar_servicios("Id=a.service\n", 2)).is_err()
+}
+
+test "los argumentos del programa" {
+    let o = Opciones.leer(["-escuchar", "127.0.0.1:8141", "-datos", "/tmp/x"])?
+    assert o.puerto == 8141 && o.datos == "/tmp/x" && o.inventario == RUTA_INVENTARIO
+    assert o.direccion == http.LOOPBACK
+    let p = Opciones.leer(["-escuchar=192.0.2.7:80"])?
+    assert p.puerto == 80 && p.direccion == 0xC000_0207
+    let varios: Vec<Vec<str>> = [[], ["-escuchar"], ["-escuchar", "8141"], ["-escuchar", "127.0.0.1:0"], ["-escuchar", "127.0.0.1:99999"], ["-escuchar", "1.2.3:80"], ["-escuchar", "1.2.3.400:80"], ["-escuchar", "127.0.0.1:1", "-otro", "x"], ["-escuchar", "127.0.0.1:1", "suelto"]]
+    for malos in varios {
+        assert (try Opciones.leer(malos)).is_err()
+    }
+}

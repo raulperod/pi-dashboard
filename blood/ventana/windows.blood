@@ -1,0 +1,107 @@
+namespace pd_ventana
+
+extern service Windows {
+    fn mostrar(ventana: u64, @ptr texto: [u16], @ptr titulo: [u16], tipo: u32) -> i32 = "MessageBoxW"
+    fn leer_registro(raiz: u64, @ptr clave: [u16], @ptr nombre: [u16], tipos: u32, tipo: u64, mut valor: DatoRegistro, mut largo: LargoRegistro) -> i32 = "RegGetValueW"
+    fn lugar_del_raton(mut p: Punto) -> i32 = "GetCursorPos"
+    /// Un punto cabe en 8 bytes y así lo recibe Windows de 64 bits.
+    fn ventana_en(p: u64) -> u64 = "WindowFromPoint"
+    fn proceso_de(ventana: u64, mut proceso: Proceso32) -> u32 = "GetWindowThreadProcessId"
+    fn este_proceso() -> u32 = "GetCurrentProcessId"
+    fn mandar(ventana: u64, mensaje: u32, w: u64, l: u64) -> u64 = "SendMessageW"
+    fn siguiente_ventana(dentro_de: u64, despues_de: u64, @ptr clase: [u16], titulo: u64) -> u64 = "FindWindowExW"
+    fn puntos_por_pulgada(ventana: u64) -> u32 = "GetDpiForWindow"
+    fn medida(cual: i32, puntos: u32) -> i32 = "GetSystemMetricsForDpi"
+    fn programa(nombre: u64) -> u64 = "GetModuleHandleW"
+    fn cargar(programa: u64, numero: u64, tipo: u32, ancho: i32, alto: i32, opciones: u32) -> u64 = "LoadImageW"
+    fn soltar_icono(icono: u64) -> i32 = "DestroyIcon"
+}
+
+@repr(C) @derive(Copy) struct DatoRegistro { v: u32 }
+@repr(C) @derive(Copy) struct LargoRegistro { bytes: u32 }
+@repr(C) @derive(Copy) struct Punto { x: u32, y: u32 } // con signo en Windows; aquí solo pasan los bits
+@repr(C) @derive(Copy) struct Proceso32 { id: u32 }
+
+const ICONO_ERROR: u32 = 0x10
+/// `HKEY_CURRENT_USER`, que Windows define con el signo extendido.
+const USUARIO_ACTUAL: u64 = 0xffff_ffff_8000_0001
+const SOLO_NUMERO: u32 = 0x10
+
+/// Muestra un mensaje de Windows y espera a que lo cierren. El programa no tiene consola, así
+/// que un error impreso no se vería.
+fn avisar(texto: str) needs { Windows } { let _ = Windows.mostrar(0, utf16(texto), utf16(TITULO), ICONO_ERROR) }
+
+/// Dice si las aplicaciones de Windows usan el tema oscuro.
+fn windows_oscuro() -> bool needs { Windows } {
+    let v = DatoRegistro { v: 1 }
+    let largo = LargoRegistro { bytes: 4 }
+    let r = Windows.leer_registro(USUARIO_ACTUAL, utf16("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), utf16("AppsUseLightTheme"), SOLO_NUMERO, 0, mut v, mut largo)
+    r == 0 && v.v == 0
+}
+
+const QUE_HAY_AQUI: u32 = 0x84 // WM_NCHITTEST
+const CONTENIDO: u64 = 1 // HTCLIENT: ni la orilla ni el título
+
+/// Dice si el mouse está sobre el contenido de esta ventana.
+fn raton_encima() -> bool needs { Windows } {
+    let p = Punto { x: 0, y: 0 }
+    if Windows.lugar_del_raton(mut p) == 0 { return false }
+    let x = p.x.to_u64()
+    let y = p.y.to_u64()
+    let v = Windows.ventana_en(y << 32 | x)
+    let suyo = Proceso32 { id: 0 }
+    if v == 0 || Windows.proceso_de(v, mut suyo) == 0 || suyo.id != Windows.este_proceso() { return false }
+    Windows.mandar(v, QUE_HAY_AQUI, 0, (y & 0xffff) << 16 | x & 0xffff) == CONTENIDO
+}
+
+const PONER_ICONO: u32 = 0x80 // WM_SETICON
+const ES_ICONO: u32 = 1 // IMAGE_ICON
+/// El número con el que `comun/icono/poner.ps1` guarda el icono en el programa.
+const ICONO_DEL_PROGRAMA: u64 = 1
+const LADO_CHICO: i32 = 49 // SM_CXSMICON: el del título
+const LADO_GRANDE: i32 = 11 // SM_CXICON: el de la barra de tareas y Alt+Tab
+
+/// Le pone a la ventana el icono del programa, porque la biblioteca no lo hace. `antes` es la
+/// escala con la que se puso la última vez; contesta la de ahora, o 0 si todavía no hay ventana.
+fn poner_icono(antes: u32) -> u32 needs { Windows } {
+    let v = esta_ventana()
+    if v == 0 { return 0 }
+    let puntos = Windows.puntos_por_pulgada(v)
+    if puntos == antes { return antes }
+    for (cual, medida) in [(0u64, LADO_CHICO), (1u64, LADO_GRANDE)] {
+        let lado = Windows.medida(medida, puntos)
+        let icono = Windows.cargar(Windows.programa(0), ICONO_DEL_PROGRAMA, ES_ICONO, lado, lado, 0)
+        if icono == 0 { continue }
+        let viejo = Windows.mandar(v, PONER_ICONO, cual, icono)
+        if viejo != 0 { let _ = Windows.soltar_icono(viejo) }
+    }
+    puntos
+}
+
+/// La ventana de este programa. Puede haber otras iguales, de otra copia abierta.
+fn esta_ventana() -> u64 needs { Windows } {
+    let clase = utf16("BloodUiWindowClass")
+    let v: u64 = 0
+    loop {
+        v = Windows.siguiente_ventana(0, v, clase, 0)
+        if v == 0 { return 0 }
+        let suyo = Proceso32 { id: 0 }
+        if Windows.proceso_de(v, mut suyo) != 0 && suyo.id == Windows.este_proceso() { return v }
+    }
+}
+
+/// El texto como lo pide Windows: UTF-16 con un cero al final.
+fn utf16(t: str) -> Vec<u16> {
+    let u: Vec<u16> = []
+    for c in t.chars() {
+        if c < 0x10000 {
+            u.push(c.to_u16())
+        } else {
+            let x = c - 0x10000
+            u.push((0xd800 + (x >> 10)).to_u16())
+            u.push((0xdc00 + (x & 0x3ff)).to_u16())
+        }
+    }
+    u.push(0)
+    u
+}

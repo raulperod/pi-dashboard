@@ -1,0 +1,64 @@
+namespace pd_agente
+
+const LIMITE_SYSTEMCTL_NS: u64 = 2_000_000_000
+const MAX_SALIDA: u64 = 1_048_576
+
+/// `struct statvfs` de Linux de 64 bits.
+@repr(C)
+@derive(Copy)
+pub struct Statvfs {
+    bsize: u64 = 0
+    frsize: u64 = 0
+    blocks: u64 = 0
+    bfree: u64 = 0
+    bavail: u64 = 0
+    files: u64 = 0
+    ffree: u64 = 0
+    favail: u64 = 0
+    fsid: u64 = 0
+    flag: u64 = 0
+    namemax: u64 = 0
+    /// Lo que sigue no se usa, pero C lo escribe.
+    reserva: [u64; 4] = [0; 4]
+}
+
+/// Lo único que Blood no trae: cuánto espacio queda en un disco.
+extern service LibcDisco {
+    fn statvfs(ruta: std.ffi.CStr, mut s: Statvfs) -> i32 fails { std.os.Errno } = "statvfs";
+}
+
+/// La Pi de verdad.
+pub layer Fuente.Linux: Fuente needs { std.sys.Fs, std.sys.Process, LibcDisco } {
+    fn leer(ruta: str) -> std.bytes.Bytes fails { Falta } {
+        let b = std.bytes.Bytes.new()
+        try { std.sys.Fs.read_into(ruta, mut b)? } catch { e => fail falta(e) }
+        b
+    }
+
+    fn lista(carpeta: str) -> Vec<str> fails { Falta } {
+        let v = try { std.sys.Fs.list(carpeta)? } catch { e => fail falta(e) }
+        [x.name.clone() for x in v]
+    }
+
+    fn systemctl(servicios: Vec<str>) -> Vec<str> fails { SinRespuesta } {
+        let c = std.sys.command("systemctl")
+        c.args = ["show", "--no-pager", "-p", "Id,LoadState,FragmentPath,Type,ActiveState,SubState,UnitFileState,Result,ControlGroup", "--"]
+        for s in servicios { c.args.push(s.clone()) }
+        c.timeout_ns = LIMITE_SYSTEMCTL_NS
+        let r = try { std.sys.run_bytes(c, MAX_SALIDA)? } catch { e => fail SinRespuesta { que: "systemctl no contestó: $e" } }
+        if r.timed_out { fail SinRespuesta { que: "systemctl no contestó a tiempo" } }
+        if r.truncated || !(r.status is .Code(0)) { fail SinRespuesta { que: "systemctl no contestó bien" } }
+        separar_servicios(std.text.from_utf8_lossy(r.stdout), servicios.len())?
+    }
+
+    fn disco(montaje: str) -> Espacio fails { Falta } {
+        let s = Statvfs {}
+        provide { std.mem.Arena } {
+            let ruta = try { std.ffi.CStr.from_str(montaje)? } catch { _ => fail Falta.Ilegible }
+            if (try LibcDisco.statvfs(ruta, mut s)).is_err() { fail Falta.Ilegible }
+        }
+        Espacio { total_kb: (s.blocks * s.frsize / 1024).to_i64(), libre_kb: (s.bfree * s.frsize / 1024).to_i64() }
+    }
+}
+
+priv fn falta(e: std.sys.IoError) -> Falta { if e.kind is .NotFound { .NoExiste } else { .Ilegible } }

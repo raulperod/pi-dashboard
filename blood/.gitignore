@@ -1,0 +1,10 @@
+.blood/
+salida/
+capturas/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj

@@ -1,0 +1,71 @@
+{
+  "porcentaje": [
+    {"entrada": null, "esperado": "—"},
+    {"entrada": 0, "esperado": "0.0 %"},
+    {"entrada": 0.04, "esperado": "<0.1 %"},
+    {"entrada": 0.09, "esperado": "<0.1 %"},
+    {"entrada": 0.1, "esperado": "0.1 %"},
+    {"entrada": 0.14, "esperado": "0.1 %"},
+    {"entrada": 0.15, "esperado": "0.2 %"},
+    {"entrada": 0.25, "esperado": "0.3 %"},
+    {"entrada": 2.1, "esperado": "2.1 %"},
+    {"entrada": 9.95, "esperado": "10.0 %"},
+    {"entrada": 99.94, "esperado": "99.9 %"},
+    {"entrada": 100, "esperado": "100.0 %"}
+  ],
+  "kb": [
+    {"entrada": null, "esperado": "—"},
+    {"entrada": 0, "esperado": "0 MB"},
+    {"entrada": 1, "esperado": "<1 MB"},
+    {"entrada": 300, "esperado": "<1 MB"},
+    {"entrada": 511, "esperado": "<1 MB"},
+    {"entrada": 512, "esperado": "1 MB"},
+    {"entrada": 2560, "esperado": "3 MB"},
+    {"entrada": 105472, "esperado": "103 MB"},
+    {"entrada": 1048063, "esperado": "1023 MB"},
+    {"entrada": 1048064, "esperado": "1.0 GB"},
+    {"entrada": 1048500, "esperado": "1.0 GB"},
+    {"entrada": 5272349, "esperado": "5.0 GB"},
+    {"entrada": 246415360, "esperado": "235.0 GB"}
+  ],
+  "temperatura": [
+    {"entrada": null, "esperado": "—"},
+    {"entrada": 0, "esperado": "0 °C"},
+    {"entrada": 52.3, "esperado": "52 °C"},
+    {"entrada": 52.5, "esperado": "53 °C"},
+    {"entrada": 80, "esperado": "80 °C"}
+  ],
+  "velocidad": [
+    {"entrada": null, "esperado": "—"},
+    {"entrada": 0, "esperado": "0 B/s"},
+    {"entrada": 512, "esperado": "512 B/s"},
+    {"entrada": 1023, "esperado": "1023 B/s"},
+    {"entrada": 1024, "esperado": "1.0 KB/s"},
+    {"entrada": 1075, "esperado": "1.0 KB/s"},
+    {"entrada": 1076, "esperado": "1.1 KB/s"},
+    {"entrada": 12288, "esperado": "12.0 KB/s"},
+    {"entrada": 1048524, "esperado": "1023.9 KB/s"},
+    {"entrada": 1048525, "esperado": "1.0 MB/s"},
+    {"entrada": 5242880, "esperado": "5.0 MB/s"},
+    {"entrada": 2147483648, "esperado": "2048.0 MB/s"}
+  ],
+  "encendido": [
+    {"entrada": null, "esperado": "—"},
+    {"entrada": 59, "esperado": "0 min"},
+    {"entrada": 60, "esperado": "1 min"},
+    {"entrada": 3599, "esperado": "59 min"},
+    {"entrada": 3600, "esperado": "1 h 0 min"},
+    {"entrada": 52140, "esperado": "14 h 29 min"},
+    {"entrada": 86399, "esperado": "23 h 59 min"},
+    {"entrada": 86400, "esperado": "1 d 0 h"},
+    {"entrada": 90061, "esperado": "1 d 1 h"}
+  ],
+  "caben": [
+    {"entrada": {"caben": 20, "dias_medidos": 7}, "esperado": "Caben unos 20 proyectos más, según los picos de 7 días"},
+    {"entrada": {"caben": 2, "dias_medidos": 1}, "esperado": "Caben unos 2 proyectos más, según los picos de 1 día"},
+    {"entrada": {"caben": 1, "dias_medidos": 7}, "esperado": "Cabe 1 proyecto más, según los picos de 7 días"},
+    {"entrada": {"caben": 0, "dias_medidos": 7}, "esperado": "No cabe otro proyecto, según los picos de 7 días"},
+    {"entrada": {"caben": null, "dias_medidos": 0}, "esperado": "Todavía no hay datos para calcular cuántos proyectos caben"},
+    {"entrada": {"caben": null, "dias_medidos": 7}, "esperado": "Todavía no hay datos para calcular cuántos proyectos caben"}
+  ]
+}

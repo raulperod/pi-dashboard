@@ -1,0 +1,48 @@
+{
+  "descripcion": "Un servicio aparece en la segunda lectura. Su CPU cuenta desde cero y no va en null.",
+  "base": "normal",
+  "despues": {
+    "archivos": {
+      "/etc/systemd/system/contactos.service": "",
+      "/sys/fs/cgroup/system.slice/contactos.service/memory.current": "22020096\n",
+      "/sys/fs/cgroup/system.slice/contactos.service/memory.stat": "anon 20901888\nfile 0\nkernel 4096\nsock 65536\ninactive_file 0\nactive_file 0\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/system.slice/contactos.service/memory.max": "max\n",
+      "/sys/fs/cgroup/system.slice/contactos.service/cpu.stat": "usage_usec 8000\nuser_usec 6000\nsystem_usec 2000\n"
+    },
+    "systemctl": {
+      "contactos.service": "Type=simple\nResult=success\nControlGroup=/system.slice/contactos.service\nId=contactos.service\nLoadState=loaded\nActiveState=active\nSubState=running\nFragmentPath=/etc/systemd/system/contactos.service\nUnitFileState=enabled\n"
+    }
+  },
+  "esperado": {
+    "proyectos": [
+      {
+        "id": "contactos",
+        "nombre": "contactos",
+        "orden": 4,
+        "estado": "activo",
+        "cpu_pct": 0.1,
+        "ram_kb": 20480,
+        "cache_kb": 0,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "contactos.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0.1,
+            "ram_kb": 20480
+          }
+        ]
+      },
+      {
+        "id": "media-player"
+      },
+      {
+        "id": "revistas-hd"
+      },
+      {
+        "id": "sitio-pruebas"
+      }
+    ]
+  }
+}

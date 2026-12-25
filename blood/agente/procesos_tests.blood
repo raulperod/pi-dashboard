@@ -1,0 +1,79 @@
+namespace pd_agente
+
+const CUATRO_NUCLEOS: str = "cpu  1 1 1 1 1 1 1 1 0 0\ncpu0 1 1 1 1 1 1 1 1 0 0\ncpu1 1 1 1 1 1 1 1 1 0 0\ncpu2 1 1 1 1 1 1 1 1 0 0\ncpu3 1 1 1 1 1 1 1 1 0 0\n"
+
+@derive(std.Json) priv struct UnaLectura { ms: i64, archivos: std.json.Value }
+@derive(std.Json) priv struct DosLecturas { duenos: Map<str, str>, antes: Option<UnaLectura>, despues: UnaLectura }
+@derive(std.Json) priv struct Leido { pid: i64, tics: Option<i64>, ram_kb: i64 }
+
+priv fn con_archivos(archivos: Map<str, str>) -> pd_casos.Lectura {
+    pd_casos.Lectura { ms: 0, hora: 0, consulta: false, archivos: archivos.clone(), systemctl: .None, discos: [] }
+}
+
+priv fn pedir(mut p: Procesos, x: pd_casos.Lectura, duenos: Map<str, str>, ms: i64, hora: i64) -> pd_formato.Procesos {
+    provide { Fuente.Caso(x) } { p.pedir(duenos, ms, hora) }
+}
+
+const UN_PROCESO: str = "7 (a) S 1 7 7 0 -1 0 0 0 0 0 1 1 0 0 20 0 1 0 5 0 0"
+
+test "los procesos de los casos" {
+    provide { std.sys.Host } {
+        for c in pd_casos.seccion("procesos", "lectura")? {
+            let e = pd_casos.convertir<DosLecturas>(c.entrada)?
+            let p = Procesos.nuevo()
+            let r: std.json.Value = .Null
+            for l in [e.antes.clone(), .Some(e.despues.clone())] {
+                let .Some(x) = l else { continue }
+                let archivos = pd_casos.textos(x.archivos)
+                archivos.insert("/proc/stat", CUATRO_NUCLEOS.clone())
+                archivos.insert("/proc/self/stat", "no es un proceso")
+                r = valor(pedir(mut p, con_archivos(archivos), e.duenos, x.ms, 1_798_086_872 + x.ms / 1000).procesos)
+            }
+            revisar(c.nombre, c.esperado, r)
+        }
+    }
+}
+
+test "se eligen los que más CPU y los que más RAM usan" {
+    provide { std.sys.Host } {
+        for c in pd_casos.seccion("procesos", "seleccion")? {
+            let leidos = pd_casos.convertir<Vec<Leido>>(c.entrada)?
+            let salen = elegir([Proceso { pid: x.pid, nombre: "", dueno: .None, inicio: 0, tics: 0, aumento: x.tics, ram: x.ram_kb } for x in leidos])
+            std.r#test.assert_eq(c.nombre, [x.pid for x in salen], pd_casos.convertir<Vec<i64>>(c.esperado)?)
+        }
+    }
+}
+
+test "antes de un segundo se contesta lo mismo y después de diez se empieza de nuevo" {
+    let archivos: Map<str, str> = Map.new()
+    archivos.insert("/proc/stat", CUATRO_NUCLEOS.clone())
+    archivos.insert("/proc/7/stat", UN_PROCESO.clone())
+    archivos.insert("/proc/7/status", "RssAnon: 10 kB\n")
+    archivos.insert("/proc/7/cgroup", "0::/\n")
+    let p = Procesos.nuevo()
+    let nadie: Map<str, str> = Map.new()
+    let x = con_archivos(archivos)
+    assert pedir(mut p, x, nadie, 0, 100).procesos[0].cpu_pct.is_none()
+    assert pedir(mut p, x, nadie, 999, 101).hora == 100
+    assert pedir(mut p, x, nadie, 2000, 102).procesos[0].cpu_pct == .Some(0.0)
+    assert pedir(mut p, x, nadie, 12_001, 112).procesos[0].cpu_pct.is_none()
+    assert pedir(mut p, x, nadie, 22_001, 122).procesos[0].cpu_pct == .Some(0.0)
+}
+
+test "cada byte de un nombre cortado a media letra se cambia" {
+    let casos: [(str, str); 6] = [
+        ("61", "a"), ("61c3", "a\u{FFFD}"), ("61e282", "a\u{FFFD}\u{FFFD}"), ("f09f98", "\u{FFFD}\u{FFFD}\u{FFFD}"), ("c3b1e282ac", "ñ€"), ("ff62", "\u{FFFD}b")]
+    for c in casos { std.r#test.assert_eq(c.0, nombre_corto((std.enc.hex_decode_vec(c.0) ?? []).view_of()), c.1) }
+}
+
+test "sin procesos o mal escritos, la lista va vacía" {
+    let nadie: Map<str, str> = Map.new()
+    let p = Procesos.nuevo()
+    std.r#test.assert_eq("vacía", std.json.encode(pedir(mut p, con_archivos(nadie), nadie, 0, HORA)), "{\"v\":1,\"hora\":$HORA,\"procesos\":[]}")
+    let archivos: Map<str, str> = Map.new()
+    archivos.insert("/proc/7/stat", "7 (a) S 1")
+    archivos.insert("/proc/8/stat", "")
+    archivos.insert("/proc/9/stat", "9 a S")
+    let q = Procesos.nuevo()
+    assert pedir(mut q, con_archivos(archivos), nadie, 0, 1).procesos.is_empty()
+}

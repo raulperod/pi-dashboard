@@ -1,0 +1,132 @@
+namespace pd_agente
+
+const RUTA_INVENTARIO: str = "/run/pi-dashboard/inventario.json"
+const RUTA_PROYECTOS: str = "/etc/pi-dashboard/proyectos.json"
+
+/// Convierte lo que dice la Pi en la respuesta de /v1/estado. Recuerda la lectura anterior.
+pub struct Lector {
+    pub h: Historial
+    pub ruta_inventario: str
+    pub ruta_proyectos: str
+    version: str
+    /// `.None` en la primera lectura.
+    antes: Option<Contadores>
+    m: Memoria
+    /// Del cgroup al proyecto.
+    duenos: Map<str, str>
+}
+
+pub fn Lector.nuevo(move h: Historial, version: str) -> Lector {
+    Lector { h, ruta_inventario: RUTA_INVENTARIO, ruta_proyectos: RUTA_PROYECTOS, version: version.clone(), antes: .None, m: Memoria {}, duenos: Map.new() }
+}
+
+/// Hace una lectura completa. `ms` es un reloj que nunca retrocede y `hora`, los segundos
+/// unix.
+pub fn Lector.leer(mut l: Lector, ms: i64, hora: i64) -> pd_formato.Estado needs { Fuente, std.sys.Fs } {
+    leer_configuracion(mut l)
+    leer_inventario(mut l, ms)
+    let ahora = Contadores { ms, cpu: leer_tiempos(), discos: leer_actividad(), red: leer_red() }
+    let nucleos: Option<i64> = if ahora.cpu.len() > 1 { .Some(ahora.cpu.len().to_i64() - 1) } else { .None }
+    let usos = uso_cpu(if l.antes is .Some(a) { a.cpu.clone() } else { [] }, ahora.cpu)
+    let total: Option<i64> = if usos.is_empty() { .None } else { usos[0] }
+    let s = leer_sensores()
+    let ram = leer_ram()
+
+    let grupos: Map<str, Vec<Pieza>> = Map.new()
+    let duenos: Map<str, str> = Map.new()
+    for p in move piezas(l, ms, hora) {
+        medir(mut p, l.antes, mut ahora)
+        if !p.cgroup.is_empty() { duenos.insert(p.cgroup.clone(), p.proyecto.clone()) }
+        grupos.push_entry(p.proyecto.clone(), move p)
+    }
+    l.duenos = move duenos
+    let sistema = pd_formato.Sistema { cpu_pct: .None, ram_kb: .None, partes: [] }
+    let proyectos = repartir(mut l, mut sistema, move grupos, total, ram.usada_kb, s.cpu, hora)
+
+    let (lee, escribe) = velocidades(l.antes, ahora, .Discos)
+    let (recibe, envia) = velocidades(l.antes, ahora, .Red)
+    let e = pd_formato.Estado {
+        v: pd_formato.VERSION, hora
+        agente: pd_formato.Agente { lenguaje: "blood", version: l.version.clone() }
+        equipo: leer_equipo(nucleos)
+        cpu: pd_formato.Cpu {
+            pct: pd_formato.pct(total), nucleos_pct: [pd_formato.pct(usos[i]) for i in 1..std.num.max(usos.len(), 1)]
+            mhz: if numero("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq") is .Some(khz) { .Some(khz / 1000) } else { .None }
+            carga: leer_carga()
+        }
+        ram: ram
+        temperatura: pd_formato.Temperatura { cpu_c: pd_formato.entre(s.cpu, 10.0), nvme_c: pd_formato.entre(s.nvme, 10.0) }
+        ventilador_rpm: s.ventilador, voltaje_bajo: s.voltaje_bajo
+        discos: leer_discos()
+        disco_bps: pd_formato.DiscoBps { lee, escribe }
+        red_bps: pd_formato.RedBps { recibe, envia }
+        capacidad: l.h.capacidad(ram.total_kb, ram.disponible_kb, hora)
+        inventario_s: if l.m.hora is .Some(h) { .Some(std.num.max(hora - h, 0)) } else { .None }
+        sistema, proyectos
+    }
+    l.antes = .Some(move ahora)
+    l.m.sistema.leido()
+    l.m.usuario.leido()
+    e
+}
+
+@derive(Copy) priv enum Cual { Discos, Red }
+
+priv fn velocidades(antes: Option<Contadores>, ahora: Contadores, cual: Cual) -> (Option<i64>, Option<i64>) {
+    let .Some(a) = antes else { return (.None, .None) }
+    let paso = ahora.ms - a.ms
+    let (x, y) = match cual {
+        .Discos => (a.discos.clone(), ahora.discos.clone())
+        .Red => (a.red.clone(), ahora.red.clone())
+    }
+    if x is .Some(p) && y is .Some(q) { (velocidad(p.entra, q.entra, paso), velocidad(p.sale, q.sale, paso)) } else { (.None, .None) }
+}
+
+/// Reparte el consumo de la Pi entre los proyectos y el sistema, y lo anota en el historial.
+priv fn repartir(mut l: Lector, mut sistema: pd_formato.Sistema, move grupos: Map<str, Vec<Pieza>>, total: Option<i64>, usada: Option<i64>,
+    temperatura: Option<i64>, hora: i64) -> Vec<pd_formato.Proyecto> needs { std.sys.Fs } {
+    for p in grupos.take_or("", []) { sistema.partes.push(pd_formato.Parte { cpu_pct: pd_formato.pct(p.cpu), ..p.parte.clone() }) }
+    if l.m.sistema.consultado && l.m.usuario.consultado && l.m.conocidos {
+        for id in l.h.con_registros(hora) {
+            // Si ahora tiene otro nombre o está oculto, ya está en otra fila.
+            if !grupos.contains(id) && l.m.config.proyecto(id) == id { grupos.insert(id.clone(), []) }
+        }
+    }
+
+    let resto_cpu = total
+    let resto_ram = usada
+    let muestras: Vec<Muestra> = [Muestra { id: pd_formato.PI, cpu: total, ram: usada }]
+    let r: Vec<pd_formato.Proyecto> = []
+    let ordenados = grupos.into_entries()
+    ordenados.sort_by { a, b => a.0.cmp(b.0) }
+    for x in ordenados {
+        let (p, cpu) = l.m.config.armar(x.0, x.1)
+        if x.0 != pd_formato.SIN_IDENTIFICAR {
+            p.orden = .Some(l.h.orden(x.0))
+            if !p.partes.is_empty() { muestras.push(Muestra { id: x.0.clone(), cpu, ram: p.ram_kb }) }
+        }
+        resto_cpu = menos(resto_cpu, cpu)
+        resto_ram = menos(resto_ram, p.ram_kb)
+        r.push(move p)
+    }
+    sistema.cpu_pct = pd_formato.pct(resto_cpu)
+    sistema.ram_kb = resto_ram
+    l.h.anotar(hora, temperatura, muestras)
+    r
+}
+
+/// Resta sin bajar de cero. Un proyecto sin dato no se resta.
+priv fn menos(a: Option<i64>, b: Option<i64>) -> Option<i64> {
+    if a is .Some(x) && b is .Some(y) { .Some(std.num.max(x - y, 0)) } else { a }
+}
+
+/// De qué proyecto es un cgroup, o el que lo contiene. `duenos` va del cgroup al proyecto.
+fn dueno_de(duenos: Map<str, str>, cgroup: str) -> Option<str> {
+    let c = cgroup.clone()
+    while !c.is_empty() {
+        if duenos.get_view_str(c) is .Some(id) { return if id.is_empty() { .None } else { .Some(id.to_owned()) } }
+        let corte = std.text.rfind(c, "/") ?? 0
+        c = c[0..corte].clone()
+    }
+    .None
+}

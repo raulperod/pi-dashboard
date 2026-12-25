@@ -1,0 +1,322 @@
+namespace pd_agente
+
+/// Una Pi hecha con la lectura de un caso.
+layer Fuente.Caso(x: view pd_casos.Lectura): Fuente {
+    fn leer(ruta: str) -> std.bytes.Bytes fails { Falta } {
+        let .Some(t) = x.archivos.get_view_str(ruta) else { fail Falta.NoExiste }
+        let b = std.bytes.Bytes.new()
+        b.push_str(t)
+        b
+    }
+
+    fn lista(carpeta: str) -> Vec<str> fails { Falta } {
+        let base = "$carpeta/"
+        let r: Vec<str> = []
+        for ruta in x.archivos.keys_view() {
+            if !ruta.starts_with(base) { continue }
+            let resto = ruta[base.len()..ruta.len()].clone()
+            r.push(resto.split("/")[0].clone())
+        }
+        if r.is_empty() { fail Falta.NoExiste }
+        r.sort()
+        r.dedup()
+        r
+    }
+
+    fn systemctl(servicios: Vec<str>) -> Vec<str> fails { SinRespuesta } {
+        let .Some(todos) = x.systemctl else { fail SinRespuesta { que: "systemctl no contestó" } }
+        for s in servicios {
+            if s.contains("@.") { fail SinRespuesta { que: "no se debe preguntar por la plantilla $s" } }
+        }
+        [todos.lookup_str(s) ?? "" for s in servicios]
+    }
+
+    fn disco(montaje: str) -> Espacio fails { Falta } {
+        for d in x.discos {
+            if d.montaje == montaje { return Espacio { total_kb: d.total_kb, libre_kb: d.libre_kb } }
+        }
+        fail Falta.NoExiste
+    }
+}
+
+const USUARIO: str = "/user.slice/user-1000.slice/user@1000.service"
+const REVISTAS: str = "/system.slice/revistas-hd-v2.service"
+
+priv fn nuevo(c: pd_casos.Caso) -> Lector needs { std.sys.Fs } {
+    let (h, _) = Historial.abrir("", c.lecturas[0].hora)
+    agregar_series(mut h, c.historial)
+    Lector.nuevo(move h, "prueba")
+}
+
+priv fn leer(mut l: Lector, x: pd_casos.Lectura) -> pd_formato.Estado needs { std.sys.Fs } {
+    provide { Fuente.Caso(x) } {
+        // Que no conteste es parte de algunos casos.
+        if x.consulta { let _ = try l.consultar(x.ms) }
+        l.leer(x.ms, x.hora)
+    }
+}
+
+/// Repite una lectura más adelante, sin que nada haya consumido CPU.
+priv fn siguiente(x: pd_casos.Lectura, ms: i64) -> pd_casos.Lectura {
+    let r = x.clone()
+    r.ms += ms
+    r.hora += ms / 1000
+    r.consulta = false
+    r
+}
+
+/// Un proyecto; con el id vacío si no está.
+priv fn proyecto(e: pd_formato.Estado, id: str) -> pd_formato.Proyecto {
+    for p in e.proyectos { if p.id == id { return p.clone() } }
+    pd_formato.Proyecto { id: "", nombre: "", orden: .None, estado: "", cpu_pct: .None, ram_kb: .None, cache_kb: .None, limite_kb: .None, partes: [] }
+}
+
+priv fn json(t: str) -> std.json.Value { std.json.decode<std.json.Value>(t) ?? .Str { value: "JSON mal escrito en la prueba" } }
+
+priv fn revisar_casos(desde: u64, hasta: u64) needs { std.sys.Fs, std.r#test.Asserts } fails { pd_casos.Malo } {
+    let nombres = pd_casos.de_estado()?
+    for i in desde..std.num.min(hasta, nombres.len()) {
+        let c = pd_casos.estado(nombres[i])?
+        let l = nuevo(c)
+        let e: std.json.Value = .Null
+        for x in c.lecturas { e = valor(leer(mut l, x)) }
+        revisar(c.nombre, c.esperado, e)
+    }
+}
+
+// En cuatro partes, para que corran a la vez.
+test "casos de estado 1" { provide { std.sys.Host } { revisar_casos(0, 12)? } }
+test "casos de estado 2" { provide { std.sys.Host } { revisar_casos(12, 24)? } }
+test "casos de estado 3" { provide { std.sys.Host } { revisar_casos(24, 36)? } }
+test "casos de estado 4" { provide { std.sys.Host } { revisar_casos(36, 1000)? } }
+
+test "un montaje puede llevar espacios" {
+    provide { std.sys.Host } {
+        let c = pd_casos.estado("normal")?
+        let x = c.lecturas[0].clone()
+        x.archivos.insert("/proc/self/mounts", "/dev/sda1 /mnt/mi\\040disco ext4 rw 0 0\n/dev/sdb1 /mnt/otro ext4 rw 0 0\n")
+        x.discos = [pd_casos.Disco { montaje: "/mnt/mi disco", total_kb: 100, libre_kb: 40 }]
+        let l = nuevo(c)
+        revisar("discos", json("[{\"montaje\":\"/mnt/mi disco\",\"total_kb\":100,\"usado_kb\":60},{\"montaje\":\"/mnt/otro\",\"total_kb\":null,\"usado_kb\":null}]"), valor(leer(mut l, x).discos))
+    }
+}
+
+test "si no se puede leer nada, los datos van vacíos y no en cero" {
+    provide { std.sys.Host } {
+        let (h, _) = Historial.abrir("", HORA)
+        let l = Lector.nuevo(move h, "prueba")
+        let x = pd_casos.Lectura { ms: 0, hora: HORA - 2, consulta: false, archivos: Map.new(), systemctl: .None, discos: [] }
+        leer(mut l, x)
+        x.ms = 2000
+        x.hora = HORA
+        revisar("vacío", json("""
+            {"equipo":{"nombre":null,"modelo":null,"encendido_s":null,"nucleos":null},
+            "cpu":{"pct":null,"nucleos_pct":[],"mhz":null,"carga":[]},
+            "ram":{"total_kb":null,"usada_kb":null,"disponible_kb":null,"swap_usada_kb":null},
+            "temperatura":{"cpu_c":null,"nvme_c":null},"ventilador_rpm":null,"voltaje_bajo":null,"discos":[],"inventario_s":null,
+            "sistema":{"cpu_pct":null,"ram_kb":null,"partes":[]},"proyectos":[],
+            "disco_bps":{"lee":null,"escribe":null},"red_bps":{"recibe":null,"envia":null}}
+            """), valor(leer(mut l, x)))
+    }
+}
+
+test "se guarda lo de la Pi y lo de cada proyecto" {
+    provide { std.sys.Host } {
+        let c = pd_casos.estado("contenedor-desconocido-61s")? // trae «sin-identificar»
+        let l = nuevo(c)
+        let e = leer(mut l, c.lecturas[0])
+        for i in 1..c.lecturas.len() { e = leer(mut l, c.lecturas[i]) }
+        assert proyecto(e, pd_formato.SIN_IDENTIFICAR).id == pd_formato.SIN_IDENTIFICAR
+        let ultima = c.lecturas[c.lecturas.len() - 1].clone()
+        leer(mut l, siguiente(ultima, 60_000)) // cierra el minuto
+        let hora = ultima.hora + 60
+        let ids = l.h.con_registros(hora)
+        ids.sort()
+        assert ids == ["media-player", "revistas-hd", "sitio-pruebas"]
+        let r = l.h.consultar(pd_formato.PI, ultima.hora - 120, hora)?
+        assert r.puntos.len() == 1
+        assert r.puntos[0].ram_max_kb == e.ram.usada_kb
+        assert r.puntos[0].temperatura == e.temperatura.cpu_c
+        assert r.puntos[0].cpu_max == e.cpu.pct
+        let p = l.h.consultar("revistas-hd", ultima.hora - 120, hora)?
+        assert p.puntos.len() == 1
+        assert p.puntos[0].ram_max_kb == proyecto(e, "revistas-hd").ram_kb
+    }
+}
+
+test "los ocultos y los que ya no existen no se guardan" {
+    provide { std.sys.Host } {
+        for nombre in ["eliminado", "configuracion"] {
+            let c = pd_casos.estado(nombre)?
+            c.historial = []
+            let l = nuevo(c)
+            let e = leer(mut l, c.lecturas[0])
+            for i in 1..c.lecturas.len() { e = leer(mut l, c.lecturas[i]) }
+            let ultima = c.lecturas[c.lecturas.len() - 1].clone()
+            leer(mut l, siguiente(ultima, 60_000))
+            let visibles = [x.id.clone() for x in e.proyectos if !x.partes.is_empty()]
+            std.r#test.assert_eq(nombre, l.h.con_registros(ultima.hora + 60), visibles)
+        }
+    }
+}
+
+
+// Si la lista llega después de la primera lectura, sus servicios ya llevaban tiempo
+// corriendo. Tomar su contador completo daría un salto falso al 100 %.
+test "una lista que llega tarde no da un salto" {
+    provide { std.sys.Host } {
+        let c = pd_casos.estado("normal")?
+        let antes = c.lecturas[0].clone()
+        let despues = c.lecturas[1].clone()
+        let inventario = antes.archivos.remove(RUTA_INVENTARIO) ?? ""
+        let respuestas = std.mem.replace(mut antes.systemctl, .None)
+        let l = nuevo(c)
+        leer(mut l, antes)
+        despues.archivos.insert(RUTA_INVENTARIO.clone(), move inventario)
+        despues.systemctl = move respuestas
+        let e = leer(mut l, despues)
+        for id in ["media-player", "revistas-hd"] {
+            assert proyecto(e, id).cpu_pct.is_none()
+            assert proyecto(e, id).ram_kb.is_some()
+        }
+        let otra = leer(mut l, siguiente(despues, 2000))
+        for id in ["media-player", "revistas-hd"] { assert proyecto(otra, id).cpu_pct == .Some(0.0) }
+    }
+}
+
+test "un contador que no se pudo leer antes no da un salto" {
+    provide { std.sys.Host } {
+        let c = pd_casos.estado("normal")?
+        let antes = c.lecturas[0].clone()
+        assert antes.archivos.remove("/sys/fs/cgroup$REVISTAS/cpu.stat").is_some()
+        let l = nuevo(c)
+        leer(mut l, antes)
+        let p = proyecto(leer(mut l, c.lecturas[1]), "revistas-hd")
+        assert p.id == "revistas-hd"
+        assert p.cpu_pct.is_none()
+    }
+}
+
+test "una configuración dañada no cambia nada" {
+    provide { std.sys.Host } {
+        let c = pd_casos.estado("normal")?
+        let l = nuevo(c)
+        let x = c.lecturas[0].clone()
+        assert proyecto(leer(mut l, x), "revistas-hd").nombre == "revistas"
+        for mala in ["{", "null", "[]", "{\"nombres\":[]}", "\n"] {
+            x = siguiente(x, 2000)
+            x.archivos.insert(RUTA_PROYECTOS.clone(), mala.clone())
+            std.r#test.assert_eq(mala, proyecto(leer(mut l, x), "revistas-hd").nombre, "revistas")
+        }
+        // Un sufijo vacío no debe trabar al agente.
+        x = siguiente(x, 2000)
+        x.archivos.insert(RUTA_PROYECTOS.clone(), "{\"sufijos\":[\"\",\"-player\"]}")
+        assert proyecto(leer(mut l, x), "media").nombre == "media"
+        x = siguiente(x, 2000)
+        x.archivos.remove(RUTA_PROYECTOS)
+        assert proyecto(leer(mut l, x), "revistas-hd").nombre == "revistas-hd"
+    }
+}
+
+test "cada cgroup tiene su dueño" {
+    provide { std.sys.Host } {
+        let c = pd_casos.estado("normal")?
+        let l = nuevo(c)
+        assert dueno_de(l.duenos, REVISTAS).is_none() // antes de leer
+        leer(mut l, c.lecturas[0])
+        for x in [
+            (REVISTAS, "revistas-hd"), ("$REVISTAS/hijo/nieto", "revistas-hd"), ("$REVISTAS-otro", "")
+            ("$USUARIO/user.slice/docker-${"1".repeat(64)}.scope", "sitio-pruebas"), ("$USUARIO/app.slice/media-player.service", "media-player")
+            ("$USUARIO/app.slice/docker.service", ""), ("/system.slice/ssh.service", ""), ("/", ""), ("", "")
+        ] { std.r#test.assert_eq(x.0, dueno_de(l.duenos, x.0) ?? "", x.1) }
+    }
+}
+
+test "nada de lo que se manda trae rutas ni cgroups" {
+    provide { std.sys.Host } {
+        let c = pd_casos.estado("normal")?
+        let l = nuevo(c)
+        leer(mut l, c.lecturas[0])
+        let e = leer(mut l, c.lecturas[1])
+        e.discos = [] // aquí las rutas son los montajes, y sí van
+        let t = std.json.encode(e)
+        assert t.len() > 1000
+        assert !t.contains("/")
+        assert !t.contains("1".repeat(13))
+    }
+}
+
+test "un inventario raro no borra los proyectos" {
+    provide { std.sys.Host } {
+        let c = pd_casos.estado("normal")?
+        let l = nuevo(c)
+        let bueno = leer(mut l, c.lecturas[0]).proyectos.len()
+        let x = c.lecturas[1].clone()
+        for malo in ["", "null", "[]", "{\"v\":1}", "{\"v\":1,\"hora\":\"ayer\",\"contenedores\":[],\"servicios\":[]}", "{\"v\":1,\"hora\":1798086874,\"contenedores\":{},\"servicios\":[]}"] {
+            x.archivos.insert(RUTA_INVENTARIO.clone(), malo.clone())
+            std.r#test.assert_eq(malo, leer(mut l, x).proyectos.len(), bueno)
+            x = siguiente(x, 2000)
+        }
+    }
+}
+
+test "un inventario con una hora imposible se ignora" {
+    provide { std.sys.Host } {
+        let c = pd_casos.estado("normal")?
+        let x = c.lecturas[0].clone()
+        let bueno = x.archivos.get_cloned_str(RUTA_INVENTARIO) ?? ""
+        let l = nuevo(c)
+        let antes = leer(mut l, x)
+        for hora in ["-9223372036854775808", "9223372036854775807", "-1"] {
+            x = siguiente(x, 2000)
+            x.archivos.insert(RUTA_INVENTARIO.clone(), "{\"v\":1,\"hora\":$hora,\"servicios\":[],\"contenedores\":[]}")
+            let e = leer(mut l, x)
+            std.r#test.assert_eq(hora, e.proyectos.len(), antes.proyectos.len())
+        }
+        x = siguiente(x, 2000)
+        x.archivos.insert(RUTA_INVENTARIO.clone(), bueno.clone())
+        assert leer(mut l, x).proyectos.len() == antes.proyectos.len()
+    }
+}
+
+test "un enlace a otro servicio no sale dos veces" {
+    provide { std.sys.Host } {
+        let c = pd_casos.estado("normal")?
+        let x = c.lecturas[0].clone()
+        x.archivos.insert("/etc/systemd/system/alias.service", "")
+        let s = x.systemctl.clone() ?? Map.new()
+        s.insert("alias.service", s.get("revistas-hd-v2.service")?)
+        x.systemctl = .Some(move s)
+        let l = nuevo(c)
+        let nombres = [y.nombre.clone() for y in proyecto(leer(mut l, x), "revistas-hd").partes]
+        assert nombres.contains("revistas-hd-v2.service")
+        let limpios = nombres.clone()
+        limpios.sort()
+        limpios.dedup()
+        assert nombres == limpios
+    }
+}
+
+test "el límite de un proyecto es el mayor de sus partes" {
+    let c = Configuracion { nombres: .None, juntar: .None, ocultar: .None, sufijos: .None }
+    let p = Pieza { parte: parte("a", "docker", pd_formato.ACTIVO), limite: .Some(300) }
+    let q = Pieza { parte: parte("b", "docker", pd_formato.ACTIVO), limite: .Some(200) }
+    assert c.armar("x", [p.clone(), q.clone()]).0.limite_kb == .Some(300)
+    assert c.armar("x", [q.clone(), p.clone()]).0.limite_kb == .Some(300)
+    q.limite = .None
+    assert c.armar("x", [q.clone()]).0.limite_kb.is_none()
+}
+
+test "un proyecto que ya no tiene partes se ve, pero no se vuelve a anotar" {
+    provide { std.sys.Host } {
+        let c = pd_casos.estado("eliminado")?
+        let l = nuevo(c)
+        let e = leer(mut l, c.lecturas[0])
+        for i in 1..c.lecturas.len() { e = leer(mut l, c.lecturas[i]) }
+        let sin_partes = [x.id.clone() for x in e.proyectos if x.partes.is_empty()]
+        assert !sin_partes.is_empty()
+        let ultima = c.lecturas[c.lecturas.len() - 1].clone()
+        leer(mut l, siguiente(ultima, 60_000))
+        for id in sin_partes { assert puntos(l.h, id, ultima.hora - 60, ultima.hora + 60) == 0 }
+    }
+}

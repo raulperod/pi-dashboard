@@ -1,0 +1,61 @@
+{
+  "descripcion": "No se pudo leer la memoria de una parte que sí corre. No se inventa un cero.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/sys/fs/cgroup/system.slice/revistas-hd-v2.service/memory.stat": null
+    }
+  },
+  "esperado": {
+    "sistema": {
+      "ram_kb": 1311936
+    },
+    "proyectos": [
+      {
+        "id": "media-player",
+        "ram_kb": 6144
+      },
+      {
+        "id": "revistas-hd",
+        "estado": "activo",
+        "cpu_pct": 0.2,
+        "ram_kb": null,
+        "cache_kb": null,
+        "partes": [
+          {
+            "nombre": "revistas-hd-respaldo.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "revistas-hd-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          },
+          {
+            "nombre": "revistas-hd-v2.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0.2,
+            "ram_kb": null
+          },
+          {
+            "nombre": "revistas-hd.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      },
+      {
+        "id": "sitio-pruebas",
+        "ram_kb": 81920
+      }
+    ]
+  }
+}

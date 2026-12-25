@@ -1,0 +1,108 @@
+namespace pd_agente
+
+const VERSION: str = "0.1.0"
+const CADA_LECTURA_MS: u64 = 2000
+const POR_CONSULTA: u64 = 5 // una consulta a systemctl cada 5 lecturas
+const CADA_GUARDADO_MS: i64 = 300_000
+
+/// Contesta con lo que hay en la central.
+layer Rutas(c: view Shared<Mutex<Central>>): http.App needs { Fuente, std.sys.Fs, std.sys.Clock } {
+    /// Ninguna: así todas llegan a `handle`, que sabe cuáles existen.
+    fn routes(mut _b: http.RouterBuilder) {}
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let ruta = std.text.from_utf8_lossy(req.path())
+        let consulta = std.text.from_utf8_lossy(req.query())
+        let metodo = req.method()
+        let ms = ms_ahora()
+        let hora = hora_ahora()
+        c.with_mutex { mut c => c.contestar(metodo, ruta, consulta, ms, hora) }
+    }
+}
+
+/// Lo que hace el servidor cada 2 segundos, entre una respuesta y otra.
+priv fn turno(c: view Shared<Mutex<Central>>) -> http.TickAction needs { Fuente, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    c.with_mutex { mut c => trabajar(mut c) }
+    .Continue
+}
+
+/// Un reloj que nunca retrocede.
+priv fn ms_ahora() -> i64 needs { std.sys.Clock } { (std.sys.Clock.now() / 1_000_000).to_i64() }
+priv fn hora_ahora() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000 }
+
+/// Lee la Pi. Cada tanto también consulta los servicios y guarda el historial.
+fn trabajar(mut c: Central) needs { Fuente, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    if c.lecturas % POR_CONSULTA == 0 {
+        let problema = if (try c.l.consultar(ms_ahora())) is .Err(e) { e.que.clone() } else { "" }
+        avisar(mut c, "servicios", problema)
+    }
+    c.lecturas += 1
+    // Después de consultar: systemctl pudo tardar, y ese rato también es consumo.
+    let ms = ms_ahora()
+    let hora = hora_ahora()
+    c.ultimo = .Some(std.json.encode(c.l.leer(ms, hora)))
+    if ms - c.guardado >= CADA_GUARDADO_MS {
+        let problema = c.l.h.guardar() ?? ""
+        avisar(mut c, "historial", problema)
+        c.guardado = ms
+    }
+}
+
+priv fn avisar(mut c: Central, tema: str, problema: str) needs { std.sys.Stdio } {
+    if c.avisos.poner(tema, problema) is .Some(t) { std.sys.Stdio.eprintln(t) }
+}
+
+pub fn main() needs { std.os.Libc, std.sys.Env, std.sys.Stdio } {
+    let codigo: u8 = match try Opciones.leer(std.os.args()) {
+        .Ok(o) => provide { std.sys.Host, LibcDisco, Fuente.Linux } { correr(o) }
+        .Err(_) => {
+            std.sys.Stdio.eprintln(USO)
+            2
+        }
+    }
+    std.os.exit(codigo)
+}
+
+/// Lee y contesta hasta que llega una señal. Entonces guarda el historial.
+priv fn correr(o: Opciones) -> u8 needs { Fuente, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio } {
+    // Primero la dirección: si todavía no existe, no hay nada que hacer.
+    let red = try { http.listen_on(o.direccion, o.puerto)? } catch { e => {
+        std.sys.Stdio.eprintln("no se pudo escuchar en ${o.escuchar}: $e")
+        return 1
+    } }
+    defer { let _ = try std.sys.Net.close(move red) }
+    let senales = try { std.sys.Signals.open([.Term, .Int])? } catch { e => {
+        std.sys.Stdio.eprintln("no se pueden recibir señales: $e")
+        return 1
+    } }
+    defer { let _ = try std.sys.Signals.close(move senales) }
+
+    let (h, falla) = Historial.abrir(o.datos, hora_ahora())
+    let l = Lector.nuevo(move h, VERSION)
+    l.ruta_inventario = o.inventario.clone()
+    l.ruta_proyectos = o.proyectos.clone()
+    let central = Central.nueva(move l)
+    central.guardado = ms_ahora()
+    avisar(mut central, "historial", falla ?? "")
+    trabajar(mut central)
+
+    let c = Shared.new_mutex(move central)
+    defer c.release_mutex()
+    // Un cuerpo no se usa, pero se admite para poder contestar el 405 o el 404 del contrato.
+    let opciones = http.ServeOptions { addr: o.direccion, max_conns: MAX_CONEXIONES, tick_ms: .Some(CADA_LECTURA_MS), drain_ms: 3000
+        config: http.Config { max_body: 4096, idle_ms: 8000, read_progress_ms: 3000, write_ms: 5000, linger_ms: 1000, queue_at_cap: true } }
+    let codigo: u8 = 0
+    provide { Rutas(c) } {
+        let r: Option<()> = try http.serve_on_signals(red, senales, opciones) { _ => turno(c) }
+        if r.is_none() {
+            std.sys.Stdio.eprintln("el servidor se detuvo por un error de red")
+            codigo = 1
+        }
+    }
+    let problema = c.with_mutex { mut c => c.l.h.cerrar() }
+    if problema is .Some(p) {
+        std.sys.Stdio.eprintln("historial: $p")
+        codigo = 1
+    }
+    codigo
+}

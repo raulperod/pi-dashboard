@@ -1,0 +1,676 @@
+namespace pd_ventana
+
+/// Una ventana sin pantalla: se dibuja, se oprime y se lee lo que se ve.
+struct Banco { a: App, w: ui.Scene<Msg>, segundo: u64 = 0, sh: ui.Window }
+
+struct Nodo { texto: str, r: ui.Rect }
+
+fn banco(move a: App) -> Banco {
+    let w = ui.Scene.open<Msg>(1024, a.ancho, a.alto)
+    w.prefer(.Instant)
+    let b = Banco { a, w, sh: ui.Window.headless(.Light) }
+    b.pintar()
+    b
+}
+
+/// Conectada y con esos datos.
+fn con(move e: pd_formato.Estado, w: f32 = 900.0, h: f32 = 640.0) -> Banco {
+    let a = conectada()
+    a.ancho = w
+    a.alto = h
+    let b = banco(move a)
+    b.recibir(move e)
+    b
+}
+
+fn recibe(mut a: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    a.actualizar(move m)
+    c
+}
+
+fn draw(a: App, mut v: ui.View<Msg>) { dibujar(ui.app.MAIN, a, mut v) }
+
+/// Dibuja como el ciclo de la ventana: otra vez si la lista cambió de lugar.
+fn Banco.pintar(mut b: Banco) {
+    for _i in 0..3 {
+        b.w.invalidate()
+        let _ = b.w.step_with(b.a, mut b.sh, ui.OutlineText {}, draw)
+        if !b.a.revisar(mut b.w, 0) { break }
+    }
+}
+
+fn Banco.recibir(mut b: Banco, move e: pd_formato.Estado) { b.contestar(.Estado, .Estado(move e)) }
+
+fn Banco.contestar(mut b: Banco, de: De, move dato: Dato) {
+    b.segundo += 2
+    let ahora = momento(b.segundo)
+    let _ = b.a.pedir(ahora)
+    let vuelta = match de {
+        .Estado => b.a.turno.vuelta
+        .Procesos => b.a.tabla.turno.vuelta
+        .Historial => b.a.detalle.turno.vuelta
+    }
+    b.a.llego(Respuesta { de, vuelta, dato }, ahora)
+    b.pintar()
+}
+
+/// Los textos que se alcanzan a ver, y con `nombres` los de los controles.
+fn Banco.nodos(b: Banco, nombres: bool) -> Vec<Nodo> {
+    let r: Vec<Nodo> = []
+    let d = b.w.slab.v.decl
+    let s = b.w.slab.shown
+    if nombres {
+        for m in d.marks {
+            if m.value_len > 0 { ver(mut r, d.bytes, m.value_at, m.value_len, s.presented[m.node.to_u64()], s.clip[m.node.to_u64()]) }
+        }
+        return r
+    }
+    for i in 0..d.id.len() { if d.text_len[i] > 0 { ver(mut r, d.bytes, d.text_at[i], d.text_len[i], s.presented[i], s.clip[i]) } }
+    r
+}
+
+fn ver(mut r: Vec<Nodo>, bytes: Vec<u8>, desde: u32, largo: u32, donde: ui.Rect, corte: ui.Rect) {
+    // Un corte vacío quiere decir que no se corta.
+    let clip = if corte.w > 0.0 { corte } else { ui.Rect.new(0.0, 0.0, 10_000.0, 10_000.0) }
+    let x0 = std.num.max(donde.x, clip.x)
+    let y0 = std.num.max(donde.y, clip.y)
+    let x1 = std.num.min(donde.x + donde.w, clip.x + clip.w)
+    let y1 = std.num.min(donde.y + donde.h, clip.y + clip.h)
+    if x1 <= x0 || y1 <= y0 { return }
+    let i = desde.to_u64()
+    let t = std.text.from_utf8_slice(bytes[i..i + largo.to_u64()]) ?? "?"
+    r.push(Nodo { texto: t.clone(), r: ui.Rect.new(x0, y0, x1 - x0, y1 - y0) })
+}
+
+fn Banco.todo(b: Banco) -> str { std.text.join([x.texto.clone() for x in b.nodos(false)], "|") }
+
+fn Banco.busca(b: Banco, que: str) -> Option<ui.Rect> {
+    for x in b.nodos(false) { if x.texto == que { return .Some(x.r) } }
+    for x in b.nodos(true) { if x.texto == que { return .Some(x.r) } }
+    .None
+}
+
+fn Banco.donde(b: Banco, que: str) -> ui.Rect needs { std.r#test.Asserts } {
+    std.r#test.assert_eq("no se ve «$que» en ${b.todo()}", b.busca(que).is_some(), true)
+    b.busca(que) ?? ui.Rect.zero()
+}
+
+fn Banco.se_ve(b: Banco, que: [str]) needs { std.r#test.Asserts } { for q in que { let _ = b.donde(q) } }
+
+fn Banco.no_se_ve(b: Banco, que: [str]) needs { std.r#test.Asserts } {
+    for q in que { std.r#test.assert_eq("no debe verse «$q» en ${b.todo()}", b.busca(q).is_none(), true) }
+}
+
+fn Banco.clic(mut b: Banco, que: str) needs { std.r#test.Asserts } {
+    let r = b.donde(que)
+    let x = r.x + r.w / 2.0
+    let y = r.y + r.h / 2.0
+    b.mandar(.Move { x, y })
+    b.mandar(.Down { x, y })
+    b.mandar(.Up { x, y })
+    b.pintar()
+}
+
+fn Banco.mandar(mut b: Banco, e: ui.Input) { b.w.input_with(mut b.a, e, draw, recibe) }
+
+fn Banco.tecla(mut b: Banco, key: ui.KeyIn) {
+    b.mandar(.Key { key })
+    b.pintar()
+}
+
+/// Nada se encima ni se sale de la ventana.
+fn Banco.ordenado(b: Banco, nombre: str) needs { std.r#test.Asserts } {
+    // Leer el tamaño al dibujar apaga el redibujo mientras se cambia el tamaño de la ventana.
+    std.r#test.assert_eq("$nombre: lee el tamaño de la ventana", ui.lint_viewport_read(b.w) is .None, true)
+    let n = b.nodos(false)
+    for i in 0..n.len() {
+        let x = n[i].r
+        std.r#test.assert_eq("$nombre: «${n[i].texto}» se sale: ${x.x} a ${x.x + x.w}", x.x >= 0.0 && x.x + x.w <= b.a.ancho && x.y >= 0.0, true)
+        for j in i + 1..n.len() {
+            let y = n[j].r
+            let encima = x.x < y.x + y.w - 0.5 && y.x < x.x + x.w - 0.5 && x.y < y.y + y.h - 0.5 && y.y < x.y + x.h - 0.5
+            std.r#test.assert_eq("$nombre: se enciman «${n[i].texto}» y «${n[j].texto}»", encima, false)
+        }
+    }
+    for f in ui.lint_layout(b.w, ui.LayoutLintConfig { theme: if b.a.oscuro() { .Dark } else { .Light } }) {
+        // Los nombres que no caben terminan en «…», que es lo que se quiere.
+        if f.rule == .ContentOverflow && b.w.slab.v.decl.kind[f.node.to_u64()] is .Text && b.w.slab.v.decl.w[f.node.to_u64()] is .Fill { continue }
+        std.r#test.assert_eq("$nombre: ${f.rule.slug()} ${f.detail} (${f.measured}, límite ${f.limit}) en ${f.rect.x},${f.rect.y} ${f.rect.w}x${f.rect.h}", true, false)
+    }
+}
+
+/// Cada número dice qué es: su título va arriba de la primera fila y termina en la misma
+/// orilla que él.
+fn Banco.con_titulos(b: Banco, cpu: str, ram: str, primera: str) needs { std.r#test.Asserts } {
+    let fila = b.donde(primera)
+    let pares: [(str, str); 2] = [("CPU", cpu.clone()), ("RAM", ram.clone())]
+    for c in pares {
+        let y = b.donde(c.1)
+        let n = b.nodos(false)
+        let hay = n.any({ x => x.texto == c.0 && (x.r.x + x.r.w - y.x - y.w).abs() < 0.5 && x.r.y + x.r.h <= fila.y && fila.y - x.r.y - x.r.h < 32.0 })
+        std.r#test.assert_eq("«${c.1}» no tiene arriba su título «${c.0}»", hay, true)
+    }
+}
+
+test "los colores de los proyectos" {
+    let p = paleta(false)
+    assert p.de_proyecto(.Some(1)) == p.proyectos[0] && p.de_proyecto(.Some(8)) == p.proyectos[7]
+    assert p.de_proyecto(.Some(9)) == p.sistema && p.de_proyecto(.Some(0)) == p.sistema && p.de_proyecto(.None) == p.sistema
+}
+
+fn contraste(c: ui.Color, fondo: ui.Color, cuanto: f32) -> f32 {
+    // Los colores de `ui` ya están en luz lineal, que es como se mezclan.
+    let luz = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+    let abajo = 0.2126 * fondo.r + 0.7152 * fondo.g + 0.0722 * fondo.b
+    let queda = luz * cuanto + abajo * (1.0 - cuanto)
+    (std.num.max(queda, abajo) + 0.05) / (std.num.min(queda, abajo) + 0.05)
+}
+
+test "sin conexión los datos se atenúan y se siguen leyendo" {
+    for oscuro in [false, true] {
+        let p = paleta(oscuro)
+        assert contraste(p.texto, p.fondo, 1.0) > 12.0 && p.atenuado <= 0.85
+        for c in [p.texto, p.secundario, p.aviso] {
+            let da = contraste(c, p.fondo, p.atenuado)
+            std.r#test.assert_eq("contraste $da, oscuro $oscuro", da >= 3.0, true)
+        }
+    }
+    provide { std.sys.Host } {
+        let b = con(ejemplo()?)
+        let cuerpo = b.w.slab.v.decl.find(ui.key("raiz").child("cuerpo")) ?? 0
+        assert b.w.slab.shown.alpha[cuerpo.to_u64()] == 1.0
+        for _i in 0..3 { b.contestar(.Estado, sin_red()) }
+        cuerpo = b.w.slab.v.decl.find(ui.key("raiz").child("cuerpo")) ?? 0
+        assert b.w.slab.shown.alpha[cuerpo.to_u64()] < 0.9
+        // Ajustes no se atenúa: ahí se arregla.
+        b.clic("Ajustes")
+        cuerpo = b.w.slab.v.decl.find(ui.key("raiz").child("cuerpo")) ?? 0
+        assert b.w.slab.shown.alpha[cuerpo.to_u64()] == 1.0
+    }
+}
+
+test "la pantalla principal" {
+    provide { std.sys.Host } {
+        let b = banco(conectada())
+        b.se_ve(["Conectando…"])
+        b.no_se_ve(["0 MB", "0.0 %", NADA])
+        b.recibir(ejemplo()?)
+        b.se_ve(["Raspberry Pi 5", "En línea", "5.0 GB", "CPU 2.1 %", "52 °C", "Caben unos 20 proyectos más, según los picos de 7 días"
+            "revistas", "190 MB", "cursos", "<0.1 %", "⚠ incompleto", "⚠ con falla", "Sistema y otros", "tickets", "apagado"])
+        b.no_se_ve(["Conectando…", "cursos-aula.service"])
+        b.ordenado("principal")
+        for q in ["52 °C", "Ajustes", "190 MB"] {
+            let r = b.donde(q)
+            std.r#test.assert_eq("«$q» no está a la derecha", r.x + r.w > 850.0, true)
+        }
+        let titulo = b.donde("Raspberry Pi 5")
+        let boton = b.donde("Ajustes")
+        assert (titulo.y + titulo.h / 2.0 - boton.y - boton.h / 2.0).abs() <= 2.0
+        // «Sistema y otros» va después de los activos.
+        assert b.donde("cliente-mensajes").y < b.donde("Sistema y otros").y && b.donde("Sistema y otros").y < b.donde("tickets").y
+    }
+}
+
+test "los títulos de las columnas" {
+    provide { std.sys.Host } {
+        let tamanos: [(f32, f32); 2] = [(900.0, 640.0), (480.0, 640.0)]
+        for t in tamanos {
+            let b = con(ejemplo()?, t.0, t.1)
+            b.con_titulos("<0.1 %", "190 MB", "revistas")
+            let mini = b.donde("CPU, 60 s")
+            let cpu = b.donde("CPU")
+            assert mini.x + mini.w <= cpu.x && mini.y == cpu.y
+            b.ordenado("con títulos")
+        }
+    }
+}
+
+test "los recuadros dejan aire" {
+    provide { std.sys.Host } {
+        let b = con(ejemplo()?)
+        let casos: [(str, str); 2] = [("Ver el detalle de la RAM", "5.0 GB"), ("Ver el detalle de la CPU y la temperatura", "52 °C")]
+        for c in casos {
+            let r = b.donde(c.0)
+            let x = b.donde(c.1)
+            std.r#test.assert_eq("«${c.1}» ${x.x},${x.y} ${x.w}x${x.h} queda pegado a ${r.x},${r.y} ${r.w}x${r.h}", x.x - r.x > 7.9 && r.x + r.w - x.x - x.w > 7.9 && r.y + r.h - x.y - x.h > 3.9, true)
+        }
+        assert b.donde("5.0 GB").x == b.donde("Raspberry Pi 5").x
+    }
+}
+
+test "las partes de un proyecto" {
+    provide { std.sys.Host } {
+        let b = con(ejemplo()?)
+        b.clic("Ver las partes de cursos")
+        b.se_ve(["cursos-aula.service", "cursos-aula-tunel.service", "74 MB"])
+        assert b.a.pantalla == .Principal
+        b.ordenado("con partes")
+        // Siguen abiertas al llegar datos nuevos, aunque cambie el orden.
+        let e = ejemplo()?
+        e.hora += 2
+        e.proyectos[1].ram_kb = .Some(900000)
+        b.recibir(move e)
+        b.se_ve(["cursos-aula.service"])
+        b.clic("Ocultar las partes de cursos")
+        b.no_se_ve(["cursos-aula.service"])
+        b.clic("Ver las partes de Sistema y otros")
+        b.se_ve(["docker.service"])
+        b.no_se_ve(["Ver las partes de tickets"]) // no tiene
+    }
+}
+
+test "ir a cada pantalla y volver" {
+    provide { std.sys.Host } {
+        let b = con(ejemplo()?)
+        let pi: Pantalla = .Detalle { id: pd_formato.PI.clone() }
+        let casos: Vec<(str, Pantalla)> = [
+            ("cursos", .Detalle { id: "cursos-aula" }), ("tickets", .Detalle { id: "tickets" }), ("CPU 2.1 %", pi.clone()), ("52 °C", pi.clone())
+            ("5.0 GB", pi.clone()), ("Procesos", .Procesos), ("Ajustes", .Ajustes)]
+        for c in casos {
+            b.clic(c.0)
+            std.r#test.assert_eq("«${c.0}» lleva a otra parte", b.a.pantalla == c.1, true)
+            b.tecla(.Escape)
+            assert b.a.pantalla == .Principal
+            b.clic(c.0)
+            b.clic("Volver")
+            assert b.a.pantalla == .Principal
+        }
+        // «Sistema y otros» no tiene detalle.
+        b.clic("Sistema y otros")
+        assert b.a.pantalla == .Principal
+    }
+}
+
+test "todo se alcanza con el teclado" {
+    provide { std.sys.Host } {
+        let vistos: Vec<str> = []
+        let abiertas: u64 = 0
+        for i in 0..24 {
+            let b = con(ejemplo()?)
+            for _j in 0..i + 1 { b.tecla(.Tab) }
+            b.tecla(.Enter)
+            vistos.push("${b.a.pantalla}")
+            abiertas += b.a.abiertas.len()
+        }
+        for p in [Pantalla.Procesos, .Ajustes, .Detalle { id: pd_formato.PI.clone() }, .Detalle { id: "revistas-hd" }, .Detalle { id: "tickets" }] {
+            std.r#test.assert_eq("con el teclado no se llega a $p: ${std.text.join(vistos, " ")}", vistos.contains("$p"), true)
+        }
+        assert abiertas > 0
+    }
+}
+
+fn sin_red() -> Dato { .Nada(.Otra { que: "la Pi no contesta en $AGENTE; revisa que esté encendida y que Tailscale permita ese puerto" }) }
+
+const NO_CONTESTA: str = "La Pi no contesta en 100.64.0.1:8141; revisa que esté encendida y que Tailscale permita ese puerto"
+
+test "los avisos y la falta de conexión" {
+    provide { std.sys.Host } {
+        let e = ejemplo()?
+        e.voltaje_bajo = .Some(true)
+        e.temperatura.cpu_c = .Some(82.4)
+        e.ram.disponible_kb = .Some(900000)
+        e.inventario_s = .None
+        let b = con(e.clone())
+        b.se_ve(["⚠ Voltaje bajo: revisa la fuente de la Pi", "⚠ La CPU está a 82 °C", "⚠ Queda menos del 20 % de la RAM", "⚠ La lista de proyectos puede estar desactualizada"])
+        b.ordenado("avisos")
+        for _i in 0..3 {
+            b.segundo += 48
+            b.contestar(.Estado, sin_red())
+        }
+        b.se_ve(["Sin conexión · datos de hace 2 min", NO_CONTESTA, "190 MB"])
+        b.ordenado("sin conexión")
+
+        // En la ventana más angosta la explicación pasa al segundo renglón, sin cortarse.
+        let c = con(move e, 480.0, 400.0)
+        for _i in 0..3 {
+            c.segundo += 48
+            c.contestar(.Estado, sin_red())
+        }
+        assert c.donde(NO_CONTESTA).h >= 30.0
+        c.ordenado("sin conexión, angosta")
+    }
+}
+
+test "la primera vez" {
+    let b = banco(App.nueva(Config { tema: TEMA_CLARO.clone() }, ""))
+    assert b.a.pantalla == .Ajustes
+    b.no_se_ve(["Volver"])
+    b.tecla(.Escape)
+    assert b.a.pantalla == .Ajustes
+    b.ordenado("primera vez")
+    let campo = b.donde("Guardar")
+    b.mandar(.Down { x: campo.x - 100.0, y: campo.y + campo.h / 2.0 })
+    b.mandar(.Up { x: campo.x - 100.0, y: campo.y + campo.h / 2.0 })
+    b.mandar(.Commit { text: "100.64.0" })
+    b.pintar()
+    b.clic("Guardar")
+    b.se_ve(["⚠ La dirección IP está incompleta o mal escrita"])
+    b.ordenado("dirección mala")
+    b.mandar(.Down { x: campo.x - 20.0, y: campo.y + campo.h / 2.0 })
+    b.mandar(.Up { x: campo.x - 20.0, y: campo.y + campo.h / 2.0 })
+    b.tecla(.End)
+    b.mandar(.Commit { text: ".1" })
+    b.tecla(.Enter)
+    igual(b.a.config.direccion, "100.64.0.1:8141")
+    assert b.a.por_guardar && b.a.pantalla == .Principal
+    b.se_ve(["Conectando…"])
+}
+
+test "los ajustes" {
+    provide { std.sys.Host } {
+        let b = con(ejemplo()?)
+        b.clic("Ajustes")
+        b.se_ve(["Volver", "El agente es la versión 0.1.0 (go) y corre en pi-de-prueba", AGENTE])
+        b.ordenado("ajustes")
+        let casos: [(str, str); 3] = [("Oscuro", TEMA_OSCURO), ("Claro", TEMA_CLARO), ("Como Windows", TEMA_WINDOWS)]
+        for c in casos {
+            b.a.por_guardar = false
+            b.clic(c.0)
+            assert b.a.config.tema == c.1 && b.a.por_guardar
+        }
+    }
+}
+
+test "el detalle de un proyecto" {
+    provide { std.sys.Host } {
+        let e = ejemplo()?
+        let b = con(e.clone())
+        b.clic("cursos")
+        b.se_ve(["60 s", "1 h", "24 h", "7 días", "30 días", "CPU", "RAM", "ahora <0.1 %", "ahora 103 MB", "Caché", "79 MB", "Límite", "6.0 GB"
+            "⚠ Su límite de memoria es 6.0 GB, más que la RAM libre", "Una lectura cada 2 segundos"])
+        b.no_se_ve(["Temperatura"])
+        b.ordenado("detalle")
+        b.clic("1 h")
+        b.se_ve(["Trayendo el historial…"])
+        b.contestar(.Historial, .Historial(historial_de(Pedido { de: .Historial, agente: AGENTE, vuelta: 0, entidad: "cursos-aula", desde: e.hora - 3600, hasta: e.hora })))
+        b.se_ve(["máx. 9.4 %", "máx. 210 MB", "La línea es el promedio y la sombra llega hasta el máximo", "10 %", "500 MB"])
+        b.ordenado("1 h")
+        b.contestar(.Historial, .Nada(.SinHistorial))
+        b.se_ve(["⚠ No se guarda historial de este proyecto"])
+        b.clic("24 h")
+        b.contestar(.Historial, .Historial(pd_formato.Historial { v: 1, entidad: "cursos-aula", paso_min: 1, desde: 0, hasta: 3600, puntos: [] }))
+        b.se_ve(["Aún no hay datos de este periodo"])
+
+        // Si el proyecto desaparece, la pantalla se queda y lo dice.
+        e.hora += 2
+        let _ = e.proyectos.remove(1)?
+        b.recibir(move e)
+        b.se_ve(["Este proyecto ya no está en la Pi", "cursos-aula"])
+        b.no_se_ve(["ahora 0.0 %"])
+    }
+}
+
+test "el detalle de la Pi" {
+    provide { std.sys.Host } {
+        let b = con(ejemplo()?, 900.0, 1100.0)
+        b.clic("52 °C")
+        b.se_ve(["Raspberry Pi 5", "CPU", "RAM", "Temperatura", "ahora 2.1 %", "ahora 1.3 GB", "ahora 52 °C"
+            "Núcleos", "1.9 % · 2.4 % · 2.0 % · 2.1 %", "Frecuencia", "1500 MHz", "Carga", "0.21 · 0.14 · 0.12", "Encendida", "14 h 29 min"
+            "RAM total", "7.9 GB", "Swap usada", "0 MB", "Disco NVMe", "50 °C", "Ventilador", "2266 rpm", "Voltaje", "normal"
+            "Disco /", "69.0 GB de 235.0 GB", "Disco lee", "0 B/s", "Disco escribe", "12.0 KB/s", "Red recibe", "2.0 KB/s", "Red envía", "5.0 KB/s"])
+        b.ordenado("detalle de la Pi")
+        b.recibir(nulos()?)
+        b.no_se_ve(["0 B/s", "0 rpm", "normal"])
+        b.ordenado("detalle sin datos")
+        let e = ejemplo()?
+        e.hora += 2
+        e.voltaje_bajo = .Some(true)
+        b.recibir(move e)
+        b.se_ve(["⚠ bajo"])
+    }
+}
+
+test "al pasar el mouse se lee el valor de ese momento" {
+    provide { std.sys.Host } {
+        let e = ejemplo()?
+        let b = con(e.clone(), 900.0, 900.0)
+        b.clic("cursos")
+        b.clic("24 h")
+        b.contestar(.Historial, .Historial(historial_de(Pedido { de: .Historial, agente: AGENTE, vuelta: 0, entidad: "cursos-aula", desde: e.hora - 86400, hasta: e.hora })))
+        let y = b.donde("CPU").y + 60.0
+        b.mandar(.Move { x: 450.0, y })
+        b.pintar()
+        let s = b.todo()
+        std.r#test.assert_eq("no se lee: $s", s.contains("promedio 2.0 % · máximo 9.4 %") && s.contains("promedio 103 MB · máximo 210 MB"), true)
+        b.ordenado("con lectura")
+        for x in b.nodos(false) { if x.texto == "ahora" { assert x.r.x + x.r.w < 815.0 } }
+        b.mandar(.Move { x: 450.0, y: 5.0 })
+        b.pintar()
+        assert !b.todo().contains("· máximo")
+        // Si el mouse sale de la ventana, el último lugar que se supo no cuenta.
+        b.mandar(.Move { x: 450.0, y })
+        b.pintar()
+        assert b.todo().contains("· máximo")
+        b.a.raton_fuera = true
+        b.pintar()
+        std.r#test.assert_eq("se quedó pegada", b.todo().contains("· máximo"), false)
+    }
+}
+
+/// Cuántos trazos y cuántos triángulos hay dentro de un nodo.
+fn Banco.dibujado(b: Banco, id: ui.Id) -> (u64, u64) {
+    let d = b.w.slab.v.decl
+    let .Some(i) = d.find(id) else { return (0, 0) }
+    let trazos: u64 = 0
+    for r in d.canvases { if r.node >= i && r.node < d.end[i.to_u64()] { trazos += (r.to - r.from).to_u64() } }
+    let triangulos: u64 = 0
+    for t in d.tris { if t.node >= i && t.node < d.end[i.to_u64()] { triangulos += 1 } }
+    (trazos, triangulos)
+}
+
+fn Banco.fondo(b: Banco, id: ui.Id) -> Option<ui.Color> {
+    let d = b.w.slab.v.decl
+    if d.find(id) is .Some(i) { d.styles[d.style[i.to_u64()].to_u64()].bg } else { .None }
+}
+
+test "las gráficas, las minigráficas y la barra sí se dibujan" {
+    provide { std.sys.Host } {
+        let e = ejemplo()?
+        let b = con(e.clone())
+        for _i in 0..4 {
+            e.hora += 2
+            b.recibir(e.clone())
+        }
+        let p = paleta(false)
+        let zona = ui.key("raiz").child("cuerpo").child("zona").child("proyectos")
+        for x in e.proyectos {
+            if x.estado == pd_formato.APAGADO { continue }
+            let mini = b.dibujado(zona.child("proyecto ${x.id}").child("fila").child("datos").child("mini"))
+            std.r#test.assert_eq("minigráfica de ${x.id}: ${mini.0} trazos", mini.0 >= 1, true)
+            let segmento = b.fondo(zona.child("ram").child("barra").child(x.id))
+            if (x.ram_kb ?? 0) > 0 { std.r#test.assert_eq("color de ${x.id}", segmento == .Some(p.de_proyecto(x.orden)), true) }
+        }
+        std.r#test.assert_eq("la reserva", b.fondo(zona.child("ram").child("barra").child("reserva")) == .Some(p.tenue), true)
+
+        b.clic("cursos")
+        b.clic("24 h")
+        let h = historial_de(Pedido { de: .Historial, agente: AGENTE, vuelta: 0, entidad: "cursos-aula", desde: e.hora - 86400, hasta: e.hora })
+        b.contestar(.Historial, .Historial(h.clone()))
+        for cual in ["CPU", "RAM"] {
+            let (trazos, triangulos) = b.dibujado(b.a.id_lista().child("detalle").child(cual).child("trazo").child("area"))
+            std.r#test.assert_eq("línea de $cual", trazos, h.puntos.len() - 1)
+            std.r#test.assert_eq("sombra de $cual: $triangulos", triangulos > 1000, true)
+        }
+    }
+}
+
+test "los títulos de las partes en el detalle" {
+    provide { std.sys.Host } {
+        let b = con(ejemplo()?, 900.0, 1400.0)
+        b.clic("cursos")
+        b.con_titulos("<0.1 %", "74 MB", "cursos-aula-tunel.service")
+        b.se_ve(["activo"])
+        b.ordenado("detalle con títulos")
+    }
+}
+
+/// Los PID en el orden en que se ven.
+fn Banco.pids(b: Banco) -> str {
+    let n: Vec<Nodo> = []
+    for x in b.nodos(false) { if std.bytes.of_str(x.texto).all({ c => c >= 48 && c <= 57 }) { n.push(Nodo { texto: x.texto.clone(), r: x.r }) } }
+    n.sort_by({ a, b => comparar(a.r.y.to_f64(), b.r.y.to_f64()) })
+    std.text.join([x.texto.clone() for x in n], " ")
+}
+
+test "la tabla de procesos" {
+    provide { std.sys.Host } {
+        let b = con(ejemplo()?)
+        b.clic("Procesos")
+        b.se_ve(["Trayendo los procesos…"])
+        b.contestar(.Procesos, .Procesos(lista_de_procesos()))
+        b.se_ve(["Nombre", "Proyecto", "PID", "CPU", "RAM", "postgres", "sitio-apps", "cursos", "9.5 %", "88 MB", NADA])
+        b.no_se_ve(["Trayendo los procesos…", "sitio-pruebas"])
+        b.ordenado("procesos")
+        igual(b.pids(), "90 2044 700 812 31")
+        let casos: [(str, str); 8] = [
+            ("RAM", "90 2044 700 812 31"), ("RAM", "31 700 812 2044 90"), ("Nombre", "700 812 90 2044 31"), ("Nombre", "31 2044 90 700 812")
+            ("Proyecto", "700 812 2044 31 90"), ("Proyecto", "2044 700 812 31 90"), ("CPU", "90 2044 700 812 31"), ("CPU", "700 812 2044 90 31")]
+        for c in casos {
+            b.clic("Ordenar por ${c.0}")
+            igual(b.pids(), c.1)
+        }
+        // El orden se conserva al llegar datos nuevos, y con una falla se siguen viendo.
+        b.contestar(.Procesos, .Procesos(lista_de_procesos()))
+        igual(b.pids(), "700 812 2044 90 31")
+        b.contestar(.Procesos, sin_red())
+        b.se_ve(["postgres", "⚠ $NO_CONTESTA"])
+        b.ordenado("procesos con falla")
+    }
+}
+
+test "la lista de procesos se desplaza y se queda donde va" {
+    provide { std.sys.Host } {
+        let p = pd_formato.Procesos { v: 1, hora: AHORA, procesos: [proceso(1000 + i.to_i64(), "proceso-con-nombre", "", .Some(0.0), 5000 - i.to_i64() * 10) for i in 0..50] }
+        let b = con(ejemplo()?)
+        b.clic("Procesos")
+        b.contestar(.Procesos, .Procesos(p.clone()))
+        assert b.a.avance.maximo > 500.0 && b.a.avance.arriba == 0.0
+        b.mandar(.Wheel { x: 450.0, y: 400.0, dy: 240.0 })
+        b.pintar()
+        assert b.a.avance.arriba == 720.0
+        b.se_ve(["1024", "Nombre"]) // los títulos no se desplazan
+        b.contestar(.Procesos, .Procesos(p.clone()))
+        assert b.a.avance.arriba == 720.0
+
+        // Arrastrar la barra también la mueve, hasta el final y no más.
+        let r = b.w.rect_of(ui.key("raiz").child("cuerpo").child("zona").child("barra").child("asa")) ?? ui.Rect.zero()
+        assert r.h > 20.0
+        b.mandar(.Down { x: r.x + 2.0, y: r.y + 5.0 })
+        b.mandar(.Move { x: r.x + 2.0, y: r.y + 45.0 })
+        b.pintar()
+        assert b.a.avance.arriba > 800.0 && b.a.avance.arriba < b.a.avance.maximo
+        b.mandar(.Move { x: r.x + 2.0, y: 5000.0 })
+        b.pintar()
+        assert b.a.avance.arriba == b.a.avance.maximo
+        b.mandar(.Up { x: r.x + 2.0, y: 5000.0 })
+        b.pintar()
+        b.se_ve(["1049"])
+    }
+}
+
+test "procesos, el detalle y otro orden empiezan desde arriba" {
+    provide { std.sys.Host } {
+        let p = pd_formato.Procesos { v: 1, hora: AHORA, procesos: [proceso(1000 + i.to_i64(), "proceso-con-nombre", "", .Some(0.0), 5000 - i.to_i64() * 10) for i in 0..50] }
+        let b = con(muchos()?)
+        let bajar: ui.Input = .Wheel { x: 450.0, y: 400.0, dy: 48.0 }
+        b.mandar(bajar)
+        b.pintar()
+        assert b.a.avance.arriba == 144.0
+
+        b.clic("Procesos")
+        b.contestar(.Procesos, .Procesos(p.clone()))
+        b.mandar(bajar)
+        b.pintar()
+        assert b.a.avance.arriba == 144.0
+        b.clic("Nombre")
+        std.r#test.assert_eq("al ordenar", b.a.avance.arriba, 0.0)
+        assert b.donde("1000").y < 200.0
+        b.mandar(bajar)
+        b.pintar()
+        b.clic("Volver")
+        std.r#test.assert_eq("la principal conserva su lugar", b.a.avance.arriba, 144.0)
+        b.clic("Procesos")
+        b.contestar(.Procesos, .Procesos(p.clone()))
+        std.r#test.assert_eq("al volver a Procesos", b.a.avance.arriba, 0.0)
+        b.clic("Volver")
+        b.mandar(.Wheel { x: 450.0, y: 400.0, dy: 0.0 - 480.0 })
+        b.pintar()
+
+        for _i in 0..2 {
+            b.clic("CPU 2.1 %")
+            std.r#test.assert_eq("al abrir el detalle", b.a.avance.arriba, 0.0)
+            b.mandar(bajar)
+            b.pintar()
+            assert b.a.avance.arriba == 144.0
+            b.clic("Volver")
+        }
+    }
+}
+
+test "la rueda avanza varios renglones por paso" {
+    provide { std.sys.Host } {
+        let b = con(muchos()?)
+        // Cada paso de la rueda llega como 24 puntos.
+        b.mandar(.Wheel { x: 450.0, y: 400.0, dy: 24.0 })
+        b.pintar()
+        assert b.a.avance.arriba == 72.0
+        // Varios pasos antes de dibujar se suman.
+        for _i in 0..3 { b.mandar(.Wheel { x: 450.0, y: 400.0, dy: 24.0 }) }
+        b.pintar()
+        assert b.a.avance.arriba == 288.0
+        for _i in 0..9 { b.mandar(.Wheel { x: 450.0, y: 400.0, dy: 0.0 - 48.0 }) }
+        b.pintar()
+        assert b.a.avance.arriba == 0.0
+    }
+}
+
+test "lo que se elige con el teclado queda a la vista" {
+    provide { std.sys.Host } {
+        let b = con(muchos()?, 480.0, 400.0)
+        for i in 0..40 {
+            b.tecla(.Tab)
+            let .Some(r) = b.w.rect_of(b.w.eph.focus) else { continue }
+            // El anillo: de Blood en los botones y propio en lo demás.
+            let n = (b.w.slab.v.decl.find(b.w.eph.focus) ?? 0).to_u64()
+            std.r#test.assert_eq("el control $i no lleva anillo", b.w.slab.shown.focus_anchor.to_u64() == n || b.w.slab.shown.style[n].border_w > 1.0, true)
+            std.r#test.assert_eq("el control $i quedó en ${r.y} a ${r.y + r.h}", r.y >= 0.0 && r.y + r.h <= 400.0, true)
+        }
+        assert b.a.avance.arriba > 300.0
+        // Al ir a otra pantalla y volver, la lista sigue donde estaba.
+        let donde = b.a.avance.arriba
+        b.a.ir(.Ajustes)
+        b.pintar()
+        b.a.ir(.Principal)
+        b.pintar()
+        std.r#test.assert_eq("la lista quedó en ${b.a.avance.arriba} y estaba en $donde", b.a.avance.arriba == donde, true)
+        // Con el mouse no hay anillo.
+        b.clic("Ajustes")
+        b.clic("Volver")
+        assert b.a.enfocado.is_none()
+    }
+}
+
+test "nada se encima en ningún tamaño" {
+    provide { std.sys.Host } {
+        let tamanos: [(f32, f32); 3] = [(480.0, 400.0), (900.0, 640.0), (1600.0, 1000.0)]
+        for t in tamanos {
+            for e in [ejemplo()?, muchos()?, nulos()?] {
+                let b = con(e.clone(), t.0, t.1)
+                let nombre = "${t.0}x${t.1}, ${e.proyectos.len()} proyectos"
+                b.clic("Ver las partes de ${e.proyectos[ordenados(e)[0]].nombre}")
+                b.ordenado("principal $nombre")
+                for p in [Pantalla.Ajustes, .Detalle { id: pd_formato.PI.clone() }, .Detalle { id: "cursos-aula" }, .Detalle { id: e.proyectos[e.proyectos.len() - 1].id.clone() }] {
+                    b.a.ir(p.clone())
+                    b.pintar()
+                    b.ordenado("$p $nombre")
+                }
+                b.a.ir(.Procesos)
+                let l = lista_de_procesos()
+                l.procesos[0] = proceso(4194304, "abcdefghijklmno", "sitio-pruebas-otro-otro-otro-otro-otro", .Some(0.5), 40960)
+                b.contestar(.Procesos, .Procesos(move l))
+                b.se_ve(["abcdefghijklmno", "4194304"])
+                b.ordenado("procesos $nombre")
+            }
+        }
+    }
+}

@@ -1,0 +1,130 @@
+{
+  "descripcion": "Nunca ha habido inventario: no se sabe de quién son los contenedores ni qué servicios de usuario hay. «media-player» tiene historial, pero no se dice que está apagado, porque no se sabe.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": null
+    }
+  },
+  "historial": [
+    {
+      "entidad": "_pi",
+      "desde_min": 29957000,
+      "minutos": 11000,
+      "cpu_max": 10.0,
+      "ram_max_kb": 2400000
+    },
+    {
+      "entidad": "revistas-hd",
+      "desde_min": 29957000,
+      "minutos": 11000,
+      "cpu_max": 2.0,
+      "ram_max_kb": 200000
+    },
+    {
+      "entidad": "media-player",
+      "desde_min": 29957000,
+      "minutos": 11000,
+      "cpu_max": 0.5,
+      "ram_max_kb": 6200
+    }
+  ],
+  "esperado": {
+    "cpu": {
+      "pct": 2.0
+    },
+    "inventario_s": null,
+    "sistema": {
+      "cpu_pct": 1.65,
+      "ram_kb": 1113280,
+      "partes": []
+    },
+    "proyectos": [
+      {
+        "id": "revistas-hd",
+        "nombre": "revistas",
+        "orden": 1,
+        "estado": "activo",
+        "cpu_pct": 0.2,
+        "ram_kb": 204800,
+        "cache_kb": 11264,
+        "limite_kb": 524288,
+        "partes": [
+          {
+            "nombre": "revistas-hd-respaldo.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "revistas-hd-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          },
+          {
+            "nombre": "revistas-hd-v2.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0.2,
+            "ram_kb": 194560
+          },
+          {
+            "nombre": "revistas-hd.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      },
+      {
+        "id": "sin-identificar",
+        "nombre": "sin identificar",
+        "orden": null,
+        "estado": "activo",
+        "cpu_pct": 0.15,
+        "ram_kb": 71680,
+        "cache_kb": 10240,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "111111111111",
+            "tipo": "docker",
+            "estado": "activo",
+            "cpu_pct": 0.1,
+            "ram_kb": 51200
+          },
+          {
+            "nombre": "222222222222",
+            "tipo": "docker",
+            "estado": "activo",
+            "cpu_pct": 0.05,
+            "ram_kb": 20480
+          }
+        ]
+      },
+      {
+        "id": "sitio-pruebas",
+        "nombre": "sitio-apps",
+        "orden": 3,
+        "estado": "activo",
+        "cpu_pct": 0,
+        "ram_kb": 10240,
+        "cache_kb": 0,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "sitio-pruebas-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          }
+        ]
+      }
+    ]
+  }
+}

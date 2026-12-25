@@ -1,0 +1,72 @@
+{
+  "descripcion": "systemctl no ha contestado ninguna vez. «revistas-hd» tiene historial, pero no se dice que está apagado, porque no se sabe.",
+  "base": "normal",
+  "comun": {
+    "systemctl": null
+  },
+  "esperado": {
+    "cpu": {
+      "pct": 2.0
+    },
+    "sistema": {
+      "cpu_pct": 1.85,
+      "ram_kb": 1322176,
+      "partes": [
+        {
+          "nombre": "docker.service",
+          "tipo": "usuario",
+          "estado": "activo",
+          "cpu_pct": 0.1,
+          "ram_kb": 90112
+        }
+      ]
+    },
+    "proyectos": [
+      {
+        "id": "media-player",
+        "nombre": "media-player",
+        "orden": 2,
+        "estado": "activo",
+        "cpu_pct": 0,
+        "ram_kb": 6144,
+        "cache_kb": 0,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "media-player.service",
+            "tipo": "usuario",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 6144
+          }
+        ]
+      },
+      {
+        "id": "sitio-pruebas",
+        "nombre": "sitio-apps",
+        "orden": 3,
+        "estado": "activo",
+        "cpu_pct": 0.15,
+        "ram_kb": 71680,
+        "cache_kb": 10240,
+        "limite_kb": null,
+        "partes": [
+          {
+            "nombre": "sitio-pruebas-base-1",
+            "tipo": "docker",
+            "estado": "activo",
+            "cpu_pct": 0.1,
+            "ram_kb": 51200
+          },
+          {
+            "nombre": "sitio-pruebas-web-1",
+            "tipo": "docker",
+            "estado": "activo",
+            "cpu_pct": 0.05,
+            "ram_kb": 20480
+          }
+        ]
+      }
+    ]
+  }
+}

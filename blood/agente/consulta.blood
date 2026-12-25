@@ -1,0 +1,72 @@
+namespace pd_agente
+
+const MAX_PUNTOS: i64 = 720
+
+/// Por qué no se contestó una consulta.
+@derive(Copy, Eq, Show)
+pub enum Rechazo { Rango, Entidad, Disco }
+
+@derive(Copy)
+priv struct Grupo { hay: bool = false, cpu: Promedio, ram: Promedio, cpu_max: u16, ram_max: u32, temp: u16 }
+
+/// Agrupa los minutos entre desde y hasta en 720 puntos como máximo.
+pub fn Historial.consultar(h: Historial, entidad: str, desde: i64, hasta: i64) -> pd_formato.Historial needs { std.sys.Fs } fails { Rechazo } {
+    let lejos: i64 = 1 << 40 // más allá no es una fecha, y así nada se desborda
+    if desde < 0 || hasta > lejos || desde >= hasta { fail Rechazo.Rango }
+    let .Some(orden) = h.ordenes.lookup_str(entidad) else { fail Rechazo.Entidad }
+    let n = orden.to_u16()
+    let fin = (hasta + 59) / 60
+    let ini = std.num.max(desde / 60, fin - DIAS_GUARDADOS * MINUTOS_DIA)
+    let paso = (fin - ini + MAX_PUNTOS - 1) / MAX_PUNTOS
+
+    let vacio = Grupo { cpu: Promedio {}, ram: Promedio {}, cpu_max: NADA16, ram_max: NADA32, temp: NADA16 }
+    let grupos: Vec<Grupo> = Vec.filled(((fin - ini + paso - 1) / paso).to_u64(), vacio)
+
+    // Lo reciente está en memoria; lo demás se lee del disco.
+    for r in h.memoria {
+        if r.entidad == n && r.minuto >= h.memoria_desde { sumar(mut grupos, r, ini, fin, paso) }
+    }
+    if !h.carpeta.is_empty() {
+        let m = ini / MINUTOS_DIA * MINUTOS_DIA
+        while m < fin && m < h.memoria_desde.to_i64() {
+            let nombre = dia(m.to_u32())
+            let b = try { std.sys.Fs.read("${h.carpeta}/$nombre")? } catch {
+                std.sys.IoError { kind: .NotFound, .. } => []
+                _ => fail Rechazo.Disco
+            }
+            for i in 0..b.len() / TAMANO {
+                if registro_en(b, i, nombre) is .Some(r) && r.entidad == n && r.minuto < h.memoria_desde { sumar(mut grupos, r, ini, fin, paso) }
+            }
+            m += MINUTOS_DIA
+        }
+    }
+
+    let puntos: Vec<pd_formato.Punto> = []
+    for i in 0..grupos.len() {
+        let g = grupos[i]
+        if !g.hay { continue }
+        puntos.push(pd_formato.Punto {
+            hora: (ini + i.to_i64() * paso) * 60
+            cpu_pct: pd_formato.pct(g.cpu.valor())
+            cpu_max: pd_formato.pct(dato16(g.cpu_max))
+            ram_kb: g.ram.valor()
+            ram_max_kb: dato32(g.ram_max)
+            temperatura: pd_formato.entre(dato16(g.temp), 10.0)
+        })
+    }
+    pd_formato.Historial { v: pd_formato.VERSION, entidad: entidad.clone(), desde: ini * 60, hasta: fin * 60, paso_min: paso, puntos }
+}
+
+priv fn sumar(mut grupos: Vec<Grupo>, r: Registro, ini: i64, fin: i64, paso: i64) {
+    let m = r.minuto.to_i64()
+    if m < ini || m >= fin { return }
+    let i = ((m - ini) / paso).to_u64()
+    let g = grupos[i]
+    g.hay = true
+    if dato16(r.cpu) is .Some(v) { g.cpu.agregar(v, r.lecturas.to_i64()) }
+    if dato32(r.ram) is .Some(v) { g.ram.agregar(v, r.lecturas.to_i64()) }
+    g.cpu_max = mayor16(g.cpu_max, r.cpu_max)
+    g.ram_max = mayor32(g.ram_max, r.ram_max)
+    g.temp = mayor16(g.temp, r.temp)
+    grupos[i] = g
+}

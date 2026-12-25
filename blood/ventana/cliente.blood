@@ -1,0 +1,69 @@
+namespace pd_ventana
+
+const ESPERA_MAXIMA_MS: u64 = 5000
+const RESPUESTA_MAXIMA: u64 = 4 << 20
+/// Ningún dato de una Pi llega a tanto. Con esto las cuentas de la ventana nunca se desbordan.
+const NUMERO_MAXIMO: f64 = 1e15
+
+/// Por qué no se tienen los datos.
+@derive(Eq, Show)
+pub enum Falla {
+    /// El agente no guarda historial de esa entidad.
+    SinHistorial
+    /// Explicado para la persona.
+    Otra { que: str }
+}
+
+pub fn Falla.texto(f: Falla) -> str {
+    match f {
+        .SinHistorial => "no se guarda historial de este proyecto"
+        .Otra { que } => que.clone()
+    }
+}
+
+pub fn pedir_estado(agente: str) -> pd_formato.Estado needs { http.Client } fails { Falla } { traer(agente, "/v1/estado")? }
+
+pub fn pedir_procesos(agente: str) -> pd_formato.Procesos needs { http.Client } fails { Falla } { traer(agente, "/v1/procesos")? }
+
+pub fn pedir_historial(agente: str, entidad: str, desde: i64, hasta: i64) -> pd_formato.Historial needs { http.Client } fails { Falla } {
+    let id = ""
+    std.url.encode_component(mut id, entidad)
+    traer(agente, "/v1/historial?desde=$desde&entidad=$id&hasta=$hasta")?
+}
+
+@derive(std.Json) struct SoloVersion { v: i64 }
+
+fn traer<T: std.Json>(agente: str, ruta: str) -> T needs { http.Client } fails { Falla } {
+    let pide = http.ClientRequest.get("http://$agente$ruta")
+        .with_timeout(http.ClientTimeout { connect_ms: ESPERA_MAXIMA_MS, headers_ms: ESPERA_MAXIMA_MS, total_ms: ESPERA_MAXIMA_MS })
+        .with_max_response_bytes(RESPUESTA_MAXIMA)
+    let r = try { http.Client.execute(pide)? } catch { e => fail explicar(e, agente) }
+    if r.status == 404 && ruta.starts_with("/v1/historial") { fail Falla.SinHistorial }
+    if r.status != 200 { fail Falla.Otra { que: "$agente contestó con el código ${r.status}" } }
+    // Primero la versión: con otra, los demás datos pueden significar otra cosa.
+    let v = try { r.json<SoloVersion>()?.v } catch { _ => fail Falla.Otra { que: "lo que contesta en $agente no es el agente de Pi Dashboard" } }
+    if v != pd_formato.VERSION { fail Falla.Otra { que: "el agente usa otra versión del formato ($v): actualiza la ventana o el agente" } }
+    let raro = Falla.Otra { que: "no se entiende lo que contestó el agente en $agente" }
+    if !((try r.json<std.json.Value>()) is .Ok(todo) && razonable(todo)) { fail raro }
+    try { r.json<T>()? } catch { _ => fail raro }
+}
+
+fn razonable(v: std.json.Value) -> bool {
+    match v {
+        .Number { value } => return std.f64.abs(std.num.parse_f64(value.text) ?? NUMERO_MAXIMO) < NUMERO_MAXIMO
+        .List { items } => for i in 0..items.len() { if !razonable(items[i]) { return false } }
+        .Object { values, .. } => for i in 0..values.len() { if !razonable(values[i]) { return false } }
+        _ => ()
+    }
+    true
+}
+
+fn explicar(e: http.ClientError, agente: str) -> Falla {
+    let que = match e {
+        .Request { kind: .Dns { host, .. }, .. } => "no se encontró el equipo «$host»"
+        .Request { kind: .Connect { detail }, .. } if detail.ends_with("refused") => "el agente no está corriendo en $agente"
+        .Response { .. } => "lo que contesta en $agente no es el agente de Pi Dashboard"
+        _ => "la Pi no contesta en $agente; revisa que esté encendida y que Tailscale permita ese puerto"
+    }
+    Falla.Otra { que }
+}

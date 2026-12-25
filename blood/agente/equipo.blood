@@ -1,0 +1,180 @@
+namespace pd_agente
+
+/// Los valores acumulados de una lectura. Se restan de los siguientes. En los mapas, `.None`
+/// es un contador que existía pero no se pudo leer.
+pub struct Contadores {
+    ms: i64
+    /// El total y después cada núcleo.
+    cpu: Vec<Tiempos> = []
+    discos: Option<Trafico> = .None
+    red: Option<Trafico> = .None
+    /// Microsegundos de CPU de cada cgroup.
+    partes: Map<str, Option<i64>> = Map.new()
+}
+
+/// Lo que entra y lo que sale por cada disco o interfaz, en bytes.
+pub struct Trafico { entra: Map<str, Option<i64>>, sale: Map<str, Option<i64>> }
+
+@derive(Copy)
+pub struct Tiempos { total: i64, ocupado: i64 }
+
+/// El porcentaje de a entre b, en centésimas y sin pasar de 100 %.
+fn porcentaje(a: i64, b: i64) -> Option<i64> {
+    if b <= 0 { return .None }
+    .Some(std.num.min((20_000 * std.num.max(a, 0) + b) / (2 * b), 10_000))
+}
+
+/// Lo que subió desde la lectura anterior. Un contador que bajó, o que no existía, empezó
+/// desde cero.
+fn aumento(antes: Map<str, Option<i64>>, clave: str, ahora: Option<i64>) -> Option<i64> {
+    let .Some(v) = ahora else { return .None }
+    let .Some(previo) = antes.lookup_str(clave) else { return .Some(v) }
+    let .Some(p) = previo else { return .None }
+    .Some(if v < p { v } else { v - p })
+}
+
+/// Suma lo que aumentó cada disco o interfaz, en bytes por segundo.
+fn velocidad(antes: Map<str, Option<i64>>, ahora: Map<str, Option<i64>>, ms: i64) -> Option<i64> {
+    if ms <= 0 { return .None }
+    let suma: i64 = 0
+    for clave in ahora.keys_view() {
+        let .Some(a) = aumento(antes, clave, ahora.lookup_str(clave) ?? .None) else { return .None }
+        suma += a
+    }
+    .Some(suma * 1000 / ms)
+}
+
+fn leer_equipo(nucleos: Option<i64>) -> pd_formato.Equipo needs { Fuente } {
+    let e = pd_formato.Equipo { nombre: texto("/proc/sys/kernel/hostname"), modelo: .None, encendido_s: .None, nucleos }
+    if texto("/proc/device-tree/model") is .Some(m) { e.modelo = .Some(m.split(" Model")[0].clone()) }
+    if texto("/proc/uptime") is .Some(t) { e.encendido_s = a_numero(t.split(".")[0]) }
+    e
+}
+
+fn leer_carga() -> Vec<f64> needs { Fuente } {
+    let r: Vec<f64> = []
+    let .Some(t) = texto("/proc/loadavg") else { return r }
+    for p in t.split_whitespace() {
+        if r.len() == 3 { break }
+        r.push(std.num.parse_f64(p) ?? return [])
+    }
+    r
+}
+
+fn leer_ram() -> pd_formato.Ram needs { Fuente } {
+    let .Some(m) = campos("/proc/meminfo") else {
+        return pd_formato.Ram { total_kb: .None, usada_kb: .None, disponible_kb: .None, swap_usada_kb: .None }
+    }
+    let total = m.dato("MemTotal")
+    let disponible = m.dato("MemAvailable")
+    pd_formato.Ram { total_kb: total, usada_kb: resta(total, disponible), disponible_kb: disponible, swap_usada_kb: resta(m.dato("SwapTotal"), m.dato("SwapFree")) }
+}
+
+priv fn resta(a: Option<i64>, b: Option<i64>) -> Option<i64> {
+    if a is .Some(x) && b is .Some(y) { .Some(x - y) } else { .None }
+}
+
+/// Los primeros 8 campos de cada línea cpu: user, nice, system, idle, iowait, irq, softirq y
+/// steal. Vacía si algo no se pudo leer.
+fn leer_tiempos() -> Vec<Tiempos> needs { Fuente } {
+    let todos: Vec<Tiempos> = []
+    for r in renglones("/proc/stat") ?? [] {
+        if !r.starts_with("cpu") { break } // las líneas cpu van primero
+        let p = r.split_whitespace()
+        if p.len() < 9 { break }
+        let t = Tiempos { total: 0, ocupado: 0 }
+        for i in 1..9 {
+            let .Some(n) = a_numero(p[i]) else { return [] }
+            t.total += n
+            if i != 4 && i != 5 { t.ocupado += n }
+        }
+        todos.push(t)
+    }
+    todos
+}
+
+/// El porcentaje total y el de cada núcleo, en centésimas.
+fn uso_cpu(antes: Vec<Tiempos>, ahora: Vec<Tiempos>) -> Vec<Option<i64>> {
+    [if i < antes.len() { porcentaje(ahora[i].ocupado - antes[i].ocupado, ahora[i].total - antes[i].total) } else { .None } for i in 0..ahora.len()]
+}
+
+/// Los valores de hwmon, buscados por nombre: el número de cada uno cambia de un arranque a
+/// otro.
+@derive(Copy)
+pub struct Sensores {
+    /// Décimas de grado.
+    cpu: Option<i64> = .None
+    nvme: Option<i64> = .None
+    ventilador: Option<i64> = .None
+    voltaje_bajo: Option<bool> = .None
+}
+
+fn leer_sensores() -> Sensores needs { Fuente } {
+    let s = Sensores {}
+    for h in Fuente.lista("/sys/class/hwmon") ?? [] {
+        let base = "/sys/class/hwmon/$h"
+        let nombre = texto("$base/name") ?? ""
+        if nombre == "cpu_thermal" {
+            s.cpu = grados(base)
+        } else if nombre == "nvme" {
+            if s.nvme.is_none() { s.nvme = grados(base) }
+        } else if nombre == "pwmfan" {
+            s.ventilador = numero("$base/fan1_input")
+        } else if nombre == "rpi_volt" {
+            if numero("$base/in0_lcrit_alarm") is .Some(v) { s.voltaje_bajo = .Some(v == 1) }
+        }
+    }
+    s
+}
+
+priv fn grados(base: str) -> Option<i64> needs { Fuente } {
+    if numero("$base/temp1_input") is .Some(v) { .Some((v + 50) / 100) } else { .None }
+}
+
+fn leer_discos() -> Vec<pd_formato.Disco> needs { Fuente } {
+    let discos: Vec<pd_formato.Disco> = []
+    let vistos: Set<str> = []
+    for r in renglones("/proc/self/mounts") ?? [] {
+        let p = r.split_whitespace()
+        if p.len() < 2 || !p[0].starts_with("/dev/") || p[1] == "/boot" || p[1].starts_with("/boot/") { continue }
+        if !vistos.insert(p[0].clone()) { continue }
+        // Los espacios de una ruta vienen en octal.
+        let montaje = p[1].replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\")
+        let d = pd_formato.Disco { montaje, total_kb: .None, usado_kb: .None }
+        if (try Fuente.disco(d.montaje)) is .Ok(x) {
+            d.total_kb = .Some(x.total_kb)
+            d.usado_kb = .Some(x.total_kb - x.libre_kb)
+        }
+        discos.push(move d)
+    }
+    discos
+}
+
+/// Los bytes leídos y escritos por cada disco completo.
+fn leer_actividad() -> Option<Trafico> needs { Fuente } {
+    let lineas = try { renglones("/proc/diskstats")? } catch { _ => return .None }
+    let bloques = try { Fuente.lista("/sys/block")? } catch { _ => return .None }
+    let t = Trafico { entra: Map.new(), sale: Map.new() }
+    for r in lineas {
+        let p = r.split_whitespace()
+        if p.len() < 10 || !bloques.contains(p[2]) || p[2].starts_with("loop") || p[2].starts_with("ram") || p[2].starts_with("zram") { continue }
+        t.entra.insert(p[2].clone(), sectores(p[5]))
+        t.sale.insert(p[2].clone(), sectores(p[9]))
+    }
+    .Some(move t)
+}
+
+priv fn sectores(x: str) -> Option<i64> { if a_numero(x) is .Some(n) { .Some(n * 512) } else { .None } }
+
+/// Los bytes de las interfaces físicas.
+fn leer_red() -> Option<Trafico> needs { Fuente } {
+    let interfaces = try { Fuente.lista("/sys/class/net")? } catch { _ => return .None }
+    let t = Trafico { entra: Map.new(), sale: Map.new() }
+    for i in interfaces {
+        let base = "/sys/class/net/$i"
+        if (try Fuente.lista("$base/device")).is_err() { continue }
+        t.entra.insert(i.clone(), numero("$base/statistics/rx_bytes"))
+        t.sale.insert(i.clone(), numero("$base/statistics/tx_bytes"))
+    }
+    .Some(move t)
+}

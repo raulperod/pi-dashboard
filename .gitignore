@@ -1,0 +1,23 @@
+# Compilados
+*.exe
+*.dll
+*.pdb
+/bin/
+.blood/
+target/
+node_modules/
+
+# Configuración local (dirección de la Pi)
+*.local.*
+.env*
+__pycache__/
+
+# Lo que se genera en go/
+/go/salida/
+/go/capturas/
+
+# Notas de trabajo, solo locales
+.superpowers/
+docs/superpowers/
+docs/pruebas/
+/pruebas/

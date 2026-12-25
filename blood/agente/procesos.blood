@@ -1,0 +1,119 @@
+namespace pd_agente
+
+const CUANTOS_PROCESOS: u64 = 25
+const ESPERA_MINIMA: i64 = 1000 // ms: antes de esto se contesta lo mismo
+const ESPERA_MAXIMA: i64 = 10_000 // ms: después, la petición anterior ya no sirve
+
+pub struct Proceso {
+    pid: i64
+    nombre: str
+    dueno: Option<str>
+    /// Con el PID, identifica al proceso.
+    inicio: i64
+    tics: i64
+    /// En tics; `.None` si no se sabe.
+    aumento: Option<i64>
+    ram: i64
+}
+
+/// Contesta /v1/procesos. Solo lee /proc cuando alguien lo pide.
+pub struct Procesos {
+    /// Cuándo se contestó por última vez, en ms, y qué.
+    ultima: Option<i64>
+    respuesta: pd_formato.Procesos
+    /// Los tics de cada proceso: del PID a su inicio y su total.
+    antes: Map<i64, (i64, i64)>
+}
+
+pub fn Procesos.nuevo() -> Procesos {
+    Procesos { ultima: .None, respuesta: pd_formato.Procesos { v: pd_formato.VERSION, hora: 0, procesos: [] }, antes: Map.new() }
+}
+
+/// `duenos` va del cgroup al proyecto.
+pub fn Procesos.pedir(mut p: Procesos, duenos: Map<str, str>, ms: i64, hora: i64) -> pd_formato.Procesos needs { Fuente } {
+    let paso = ms - (p.ultima ?? ms)
+    if p.ultima.is_some() && paso < ESPERA_MINIMA { return p.respuesta.clone() }
+    let con_cpu = p.ultima.is_some() && paso <= ESPERA_MAXIMA
+
+    let ahora: Map<i64, (i64, i64)> = Map.new()
+    let todos: Vec<Proceso> = []
+    for nombre in Fuente.lista("/proc") ?? [] {
+        let .Some(pid) = a_numero(nombre) else { continue }
+        let .Some(x) = leer_proceso(pid, duenos) else { continue }
+        ahora.insert(pid, (x.inicio, x.tics))
+        let aumento: Option<i64> = .None
+        if con_cpu {
+            aumento = .Some(x.tics)
+            if p.antes.lookup(pid) is .Some(previo) && previo.0 == x.inicio && x.tics >= previo.1 { aumento = .Some(x.tics - previo.1) }
+        }
+        todos.push(Proceso { aumento, ..x.clone() })
+    }
+
+    let nucleos = leer_tiempos().len().to_i64() - 1
+    let procesos = [pd_formato.Proceso { pid: x.pid, nombre: x.nombre.clone(), proyecto: x.dueno.clone(), ram_kb: x.ram
+        cpu_pct: if x.aumento is .Some(a) { pd_formato.pct(porcentaje(a * 10, paso * nucleos)) } else { .None } } for x in elegir(move todos)]
+    p.respuesta = pd_formato.Procesos { v: pd_formato.VERSION, hora, procesos }
+    p.ultima = .Some(ms)
+    p.antes = move ahora
+    p.respuesta.clone()
+}
+
+/// `.None` si el proceso terminó mientras se leía.
+priv fn leer_proceso(pid: i64, duenos: Map<str, str>) -> Option<Proceso> needs { Fuente } {
+    let carpeta = "/proc/$pid"
+    let b = try { Fuente.leer("$carpeta/stat")? } catch { _ => return .None }
+    let s = b.view_of()
+    let abre = std.bytes.find_byte(s, 0, s.len(), '(')
+    let cierra = s.len()
+    while cierra > 0 && s[cierra - 1] != ')' { cierra -= 1 }
+    if cierra < abre + 2 { return .None }
+    // Después del último paréntesis va el campo 3.
+    let resto = std.text.from_utf8_lossy(s[cierra..s.len()]).split_whitespace()
+    if resto.len() < 20 { return .None }
+    let .Some(usuario) = a_numero(resto[14 - 3]) else { return .None }
+    let .Some(sistema) = a_numero(resto[15 - 3]) else { return .None }
+    let .Some(inicio) = a_numero(resto[22 - 3]) else { return .None }
+    let .Some(memoria) = campos("$carpeta/status") else { return .None }
+    let .Some(cgroup) = texto("$carpeta/cgroup") else { return .None }
+    .Some(Proceso {
+        pid, inicio, tics: usuario + sistema, aumento: .None
+        nombre: nombre_corto(s[abre + 1..cierra - 1])
+        dueno: if cgroup.starts_with("0::") { dueno_de(duenos, cgroup[3..cgroup.len()]) } else { .None }
+        ram: (memoria.dato("RssAnon") ?? 0) + (memoria.dato("RssShmem") ?? 0)
+    })
+}
+
+/// El nombre como texto. El kernel lo corta a 15 bytes y puede partir una letra: cada byte
+/// que sobra se cambia por U+FFFD, como en Go. `from_utf8_lossy` los junta en uno.
+fn nombre_corto(b: [u8]) -> str {
+    let r = ""
+    let i: u64 = 0
+    while i < b.len() {
+        let n: u64 = if b[i] < 0x80 { 1 } else if b[i] < 0xE0 { 2 } else if b[i] < 0xF0 { 3 } else { 4 }
+        if i + n <= b.len() && (try std.text.from_utf8_slice(b[i..i + n])) is .Ok(letra) {
+            r.push(letra)
+            i += n
+        } else {
+            r.push("\u{FFFD}")
+            i += 1
+        }
+    }
+    r
+}
+
+/// Deja los que más CPU y los que más RAM usan, ordenados por RAM.
+fn elegir(move todos: Vec<Proceso>) -> Vec<Proceso> {
+    todos.sort_by { a, b => por_ram(a, b) }
+    let n = std.num.min(CUANTOS_PROCESOS, todos.len())
+    let elegidos: Set<i64> = []
+    for i in 0..n { elegidos.insert(todos[i].pid) }
+    if n > 0 && todos[0].aumento.is_some() {
+        let por_cpu = [(-(x.aumento ?? 0), x.pid) for x in todos]
+        por_cpu.sort_by { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else { a.1.cmp(b.1) } }
+        for i in 0..n { elegidos.insert(por_cpu[i].1) }
+    }
+    todos.retain { x => elegidos.contains(x.pid) }
+    todos
+}
+
+priv fn por_ram(a: Proceso, b: Proceso) -> Ordering { if a.ram != b.ram { b.ram.cmp(a.ram) } else { a.pid.cmp(b.pid) } }

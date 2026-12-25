@@ -1,0 +1,292 @@
+namespace pd_ventana
+
+const AHORA: i64 = 1798086874
+
+pub fn igual(da: str, debe: str) needs { std.r#test.Asserts } { std.r#test.assert_eq("dio «$da» y debe ser «$debe»", da, debe) }
+
+/// Un estado sin nada medido.
+pub fn estado_vacio(hora: i64) -> pd_formato.Estado {
+    pd_formato.Estado {
+        v: 1, hora
+        agente: pd_formato.Agente { lenguaje: "blood", version: "0.1.0" }
+        equipo: pd_formato.Equipo { nombre: .None, modelo: .None, encendido_s: .None, nucleos: .None }
+        cpu: pd_formato.Cpu { pct: .None, nucleos_pct: [], mhz: .None, carga: [] }
+        ram: pd_formato.Ram { total_kb: .None, usada_kb: .None, disponible_kb: .None, swap_usada_kb: .None }
+        temperatura: pd_formato.Temperatura { cpu_c: .None, nvme_c: .None }
+        ventilador_rpm: .None, voltaje_bajo: .None, discos: []
+        disco_bps: pd_formato.DiscoBps { lee: .None, escribe: .None }
+        red_bps: pd_formato.RedBps { recibe: .None, envia: .None }
+        capacidad: pd_formato.Capacidad { reserva_kb: .None, libre_ahora_kb: .None, pico_kb: .None, tipico_kb: .None, caben: .None, limita: .None, dias_medidos: 0 }
+        inventario_s: .Some(1)
+        sistema: pd_formato.Sistema { cpu_pct: .None, ram_kb: .None, partes: [] }
+        proyectos: []
+    }
+}
+
+pub fn proyecto(id: str, cpu: Option<f64>, ram: Option<i64>) -> pd_formato.Proyecto {
+    pd_formato.Proyecto { id: id.clone(), nombre: id.clone(), orden: .Some(1), estado: pd_formato.ACTIVO.clone(), cpu_pct: cpu, ram_kb: ram, cache_kb: .None, limite_kb: .None, partes: [] }
+}
+
+fn estado_con(hora: i64, cpu: f64) -> pd_formato.Estado {
+    let e = estado_vacio(hora)
+    e.cpu.pct = .Some(cpu)
+    e.ram.usada_kb = .Some(1000)
+    e.temperatura.cpu_c = .Some(50.5)
+    e.proyectos.push(proyecto("revistas-hd", .Some(cpu / 2.0), .Some(200)))
+    e
+}
+
+fn revisar<T: std.Json>(nombre: str, escribir: (T) -> str) needs { std.sys.Fs, std.r#test.Asserts } fails { pd_casos.Malo } {
+    for p in pd_casos.seccion("textos", nombre) ?? [] {
+        let da = escribir(pd_casos.convertir<T>(p.entrada)?)
+        igual("$nombre de ${std.json.encode(p.entrada)}: $da", "$nombre de ${std.json.encode(p.entrada)}: ${pd_casos.convertir<str>(p.esperado)?}")
+    }
+}
+
+test "cada dato se escribe como dice el contrato" {
+    provide { std.sys.Host } {
+        revisar<Option<f64>>("porcentaje", { v => porcentaje(v) })?
+        revisar<Option<i64>>("kb", { v => kb(v) })?
+        revisar<Option<f64>>("temperatura", { v => temperatura(v) })?
+        revisar<Option<i64>>("velocidad", { v => velocidad(v) })?
+        revisar<Option<i64>>("encendido", { v => encendido(v) })?
+        revisar<pd_formato.Capacidad>("caben", { v => caben(v) })?
+        let secciones: [str; 6] = ["porcentaje", "kb", "temperatura", "velocidad", "encendido", "caben"]
+        for s in secciones { assert (pd_casos.seccion("textos", s) ?? []).len() >= 5 }
+    }
+}
+
+test "los avisos" {
+    provide { std.sys.Host } {
+        let base = std.json.decode<std.json.Value>(std.json.encode(estado_vacio(AHORA)))?
+        let pruebas = pd_casos.seccion("ventana", "avisos") ?? []
+        assert pruebas.len() == 8
+        for p in pruebas {
+            let e = pd_casos.convertir<pd_formato.Estado>(pd_casos.mezclar(base, p.entrada))?
+            igual("${p.nombre}: ${std.json.encode(avisos(e))}", "${p.nombre}: ${std.json.encode(p.esperado)}")
+        }
+    }
+}
+
+test "hace cuánto" {
+    let casos: [(i64, str); 9] = [(-3, "hace 0 s"), (0, "hace 0 s"), (59, "hace 59 s"), (60, "hace 1 min"), (3599, "hace 59 min"), (3600, "hace 1 h"), (86399, "hace 23 h"), (86400, "hace 1 d"), (200000, "hace 2 d")]
+    for c in casos { igual(hace_cuanto(c.0), c.1) }
+}
+
+test "una oración empieza con mayúscula" {
+    igual(oracion("está mal"), "Está mal")
+    igual(oracion("ñandú"), "Ñandú")
+    igual(oracion(""), "")
+}
+
+@derive(std.Json) struct Buena { cpu_pct: Option<f64>, inventario_s: Option<i64> }
+@derive(std.Json) struct Contesta { bien: Option<Buena>, falla: Option<str> }
+@derive(std.Json) struct SeVe { estado: str, cpu: Option<str>, atenuado: bool, aviso: Option<str>, espera_s: i64 }
+
+test "la conexión, con los casos compartidos" {
+    provide { std.sys.Host } {
+        let pruebas = pd_casos.seccion("ventana", "casos") ?? []
+        assert pruebas.len() == 6
+        for p in pruebas {
+            let m = Modelo {}
+            let ve: Vec<SeVe> = []
+            let i: i64 = 0
+            for r in pd_casos.convertir<Vec<Contesta>>(p.entrada)? {
+                if r.bien is .Some(b) {
+                    let e = estado_vacio(AHORA + i * 2)
+                    e.cpu.pct = b.cpu_pct
+                    e.inventario_s = b.inventario_s
+                    m.recibir(move e, AHORA + i * 2)
+                } else {
+                    m.fallar(r.falla ?? "", AHORA + i * 2)
+                }
+                i += 1
+                let cpu: Option<str> = .None
+                let aviso: Option<str> = .None
+                if m.datos is .Some(d) {
+                    cpu = .Some(porcentaje(d.cpu.pct))
+                    let a = avisos(d)
+                    if a.len() > 0 { aviso = .Some(a[0].clone()) }
+                }
+                ve.push(SeVe { estado: m.conexion().texto(), cpu, atenuado: m.atenuado(), aviso, espera_s: m.espera() })
+            }
+            igual("${p.nombre}: ${std.text.join(pd_casos.diferencias(p.esperado, std.json.decode<std.json.Value>(std.json.encode(ve))?), "; ")}", "${p.nombre}: ")
+        }
+    }
+}
+
+test "antes de conectar" {
+    let m = Modelo {}
+    assert m.conexion() == .Conectando && m.espera() == 2 && !m.atenuado() && m.datos.is_none()
+}
+
+test "la edad de los datos" {
+    let m = Modelo {}
+    m.recibir(estado_con(AHORA, 1.0), AHORA)
+    igual(m.edad(), "")
+    for i in 1..4 { m.fallar("no contesta", AHORA + i.to_i64() * 40) }
+    igual(m.edad(), "datos de hace 2 min")
+    igual(m.problema, "no contesta")
+    m.recibir(estado_con(AHORA + 130, 1.0), AHORA + 130)
+    assert m.edad().is_empty() && m.problema.is_empty()
+}
+
+test "el último minuto" {
+    let m = Modelo {}
+    for i in 0..100 { m.recibir(estado_con(AHORA + i.to_i64() * 2, i.to_f64()), AHORA) }
+    let r = m.ultimas(pd_formato.PI)
+    assert r.len() == 31 && r[0].hora == AHORA + 138 && r[30].hora == AHORA + 198
+    assert r[30].cpu == .Some(99.0) && r[30].ram == .Some(1000) && r[30].temperatura == .Some(50.5)
+    r = m.ultimas("revistas-hd")
+    assert r.len() == 31 && r[30].cpu == .Some(49.5) && r[30].ram == .Some(200) && r[30].temperatura.is_none()
+    r = m.ultimas("nadie")
+    assert r.len() == 31 && r[0].cpu.is_none() && r[0].hora == AHORA + 138
+
+    // La misma lectura dos veces no se repite.
+    m.recibir(estado_con(AHORA + 198, 99.0), AHORA)
+    assert m.ultimas(pd_formato.PI).len() == 31
+    // Un hueco conserva sus horas: la gráfica no une los puntos.
+    m.recibir(estado_con(AHORA + 206, 1.0), AHORA)
+    r = m.ultimas(pd_formato.PI)
+    assert r[r.len() - 1].hora - r[r.len() - 2].hora == 8
+    // Después de suspender la PC 10 minutos no quedan puntos viejos.
+    m.recibir(estado_con(AHORA + 800, 1.0), AHORA)
+    assert m.ultimas(pd_formato.PI).len() == 1
+    // Si el reloj de la Pi retrocede, se empieza de nuevo.
+    m.recibir(estado_con(AHORA - 5000, 1.0), AHORA)
+    r = m.ultimas(pd_formato.PI)
+    assert r.len() == 1 && r[0].hora == AHORA - 5000
+}
+
+test "la configuración se guarda y se vuelve a leer" {
+    provide { std.sys.Host } {
+        let base = ".blood/prueba-config"
+        let _ = try std.sys.Fs.remove_tree(base)
+        let ruta = "$base/PiDashboard/blood.json"
+        assert leer_config(ruta) == (Config {}, "")
+        let quiero = Config { direccion: "100.64.0.1:8141", tema: TEMA_OSCURO.clone() }
+        quiero.guardar(ruta)?
+        assert leer_config(ruta) == (quiero.clone(), "")
+        assert std.sys.Fs.list("$base/PiDashboard")?.len() == 1
+        let malos: [str; 4] = ["", "{", "[]", "{\"direccion\":5}"]
+        for malo in malos {
+            std.sys.Fs.write(ruta, std.bytes.of_str(malo))?
+            let (c, que) = leer_config(ruta)
+            assert c == Config {} && que.contains("dañada")
+        }
+        // Alguien la editó a mano: lo que no sirve se ignora.
+        std.sys.Fs.write(ruta, std.bytes.of_str("{\"direccion\":\"http://x/y z\",\"tema\":\"morado\"}"))?
+        assert leer_config(ruta) == (Config {}, "")
+        // Donde no se puede escribir, lo dice.
+        assert (try quiero.guardar("$ruta/otra/blood.json")).is_err()
+        let _ = try std.sys.Fs.remove_tree(base)
+    }
+}
+
+test "la dirección" {
+    let bien: [(str, str); 6] = [
+        ("100.64.0.1", "100.64.0.1:8141"), (" 100.64.0.1:9000 ", "100.64.0.1:9000"), ("raspberry", "raspberry:8141"), ("pi.red.ts.net:8140", "pi.red.ts.net:8140")
+        ("http://100.64.0.1:8140", "100.64.0.1:8140"), ("http://100.64.0.1/", "100.64.0.1:8141")]
+    for c in bien { igual(direccion(c.0) ?? "no la acepta", c.1) }
+    let mal: [str; 17] = ["", "  ", "mi pi", "http://100.64.0.1/estado", "https://100.64.0.1", "100.64.0", "300.1.1.1", "100.64.0.1:", "100.64.0.1:0", "100.64.0.1:99999", "100.64.0.1:abc", ":8140", "usuario@pi", "-pi", "ñandú", "[::1]", "a:b:80"]
+    for m in mal { igual("$m → ${direccion(m) ?? "no"}", "$m → no") }
+    // La biblioteca de red solo sabe conectarse por IPv4.
+    for seis in ["fd7a:115c:a1e0::1", "[::1]:8140", "http://[fd7a:115c:a1e0::1]:8141/"] { igual(if (try direccion(seis)) is .Err(e) { e.que.clone() } else { "la aceptó" }, "la dirección debe ser IPv4, como 100.64.0.1") }
+    assert (try direccion("100.64.0")) == .Err(Problema { que: "la dirección IP está incompleta o mal escrita" })
+    assert (try direccion("100.64.0.1:0")) == .Err(Problema { que: "el puerto debe ser un número entre 1 y 65535" })
+}
+
+fn falla<T>(r: Result<T, Falla>) -> str { if r is .Err(f) { f.texto() } else { "" } }
+
+test "el cliente pide lo correcto y explica lo que falla" {
+    let hay = std.json.encode(estado_con(5, 1.0))
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/v1/estado", 200, hay)
+        http.ClientStubCtrl.on_get("/v1/procesos", 200, "{\"v\":1,\"hora\":5,\"procesos\":[{\"pid\":7,\"nombre\":\"x\",\"proyecto\":null,\"cpu_pct\":null,\"ram_kb\":1}]}")
+        http.ClientStubCtrl.on_get("/v1/historial", 200, "{\"v\":1,\"entidad\":\"a&b\",\"desde\":60,\"hasta\":120,\"paso_min\":2,\"puntos\":[[60,1.5,2,3,4,null]]}")
+        let e = pedir_estado("pi:8141")?
+        assert e.hora == 5 && e.proyectos[0].id == "revistas-hd"
+        assert pedir_procesos("pi:8141")?.procesos[0].pid == 7
+        assert pedir_historial("pi:8141", "a&b", 60, 120)?.puntos[0].cpu_pct == .Some(1.5)
+        let pidio = [r.url.clone() for r in http.ClientStubCtrl.requests()]
+        igual(pidio[0], "http://pi:8141/v1/estado")
+        igual(pidio[1], "http://pi:8141/v1/procesos")
+        igual(pidio[2], "http://pi:8141/v1/historial?desde=60&entidad=a%26b&hasta=120")
+        assert http.ClientStubCtrl.requests()[0].timeout.total_ms == 5000
+
+        let casos: [(u16, str, str); 9] = [
+            (500, "", "código 500"), (302, "", "código 302"), (200, "{\"v\":1,\"hora\":", "no es el agente"), (200, "<html>Mi router</html>", "no es el agente")
+            (200, "{\"v\":2}", "otra versión"), (200, "{}", "no es el agente"), (200, "{\"v\":1,\"hora\":\"x\"}", "no se entiende")
+            (200, hay.replace("\"hora\":5", "\"hora\":9223372036854775807"), "no se entiende"), (200, hay.replace("\"cpu_pct\":0.5", "\"cpu_pct\":1e300"), "no se entiende")]
+        for c in casos {
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("/v1/estado", c.0, c.1)
+            let que = falla(try pedir_estado("pi:8141"))
+            igual("${c.2}: ${que.contains(c.2)} $que", "${c.2}: true $que")
+        }
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get("/v1/historial", 404, "")
+        assert (try pedir_historial("pi:8141", "nadie", 1, 2)) is .Err(.SinHistorial)
+
+        let red: [(http.RequestError, str); 4] = [
+            (.Connect { detail: "127.0.0.1:1: Connection refused" }, "el agente no está corriendo en pi:8141"), (.Connect { detail: "No route to host" }, "la Pi no contesta en pi:8141; revisa que esté encendida y que Tailscale permita ese puerto")
+            (.Timeout { phase: .Total }, "la Pi no contesta en pi:8141; revisa que esté encendida y que Tailscale permita ese puerto"), (.Dns { host: "pi", detail: "x" }, "no se encontró el equipo «pi»")]
+        for c in red {
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_error(.Get, .Any, c.0.clone())
+            igual(falla(try pedir_estado("pi:8141")), c.1)
+        }
+    }
+}
+
+test "sin nadie que escuche, la red de verdad lo dice" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        igual(falla(try pedir_estado("127.0.0.1:1")), "el agente no está corriendo en 127.0.0.1:1")
+    }
+}
+
+test "un pedido que no cabe se vuelve a hacer, y de los que esperan se atiende el más nuevo" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let e = ejemplo()?
+        let estado = std.sync.Channel.new<Pedido>(2)
+        let procesos = std.sync.Channel.new<Pedido>(2)
+        let historial = std.sync.Channel.new<Pedido>(2)
+        let a = conectada()
+        enviar(mut a, momento(0), estado, procesos, historial)
+        let p = siguiente(estado) ?? Pedido { de: .Procesos, agente: "", vuelta: 0 }
+        assert p.de == .Estado
+        a.llego(Respuesta { de: .Estado, vuelta: p.vuelta, dato: .Estado(e.clone()) }, momento(0))
+
+        // Muchos cambios de rango seguidos, mientras nadie atiende.
+        a.actualizar(.Ir { a: .Detalle { id: "cursos-aula" } })
+        for i in 0..20 {
+            a.actualizar(.Rango { cual: 1 + i % 4 })
+            enviar(mut a, momento(1), estado, procesos, historial)
+        }
+        assert std.sync.Channel.len(estado) == 0 // el historial no le quita su lugar
+        let viejo = siguiente(historial) ?? Pedido { de: .Procesos, agente: "", vuelta: 0 }
+        std.r#test.assert_eq("quedan pedidos viejos", std.sync.Channel.len(historial), 0u64)
+        a.llego(Respuesta { de: .Historial, vuelta: viejo.vuelta, dato: .Historial(historial_de(viejo)) }, momento(1))
+        assert a.detalle.datos.is_none()
+
+        enviar(mut a, momento(2), estado, procesos, historial)
+        std.r#test.assert_eq("el que no cupo no se repite", std.sync.Channel.len(historial), 1u64)
+        let nuevo = siguiente(historial) ?? Pedido { de: .Procesos, agente: "", vuelta: 0 }
+        a.llego(Respuesta { de: .Historial, vuelta: nuevo.vuelta, dato: .Historial(historial_de(nuevo)) }, momento(2))
+        assert a.detalle.datos.is_some()
+
+        // Con las otras dos llenas también se insiste.
+        a.actualizar(.Ir { a: .Procesos })
+        for _i in 0..5 {
+            a.conectar()
+            enviar(mut a, momento(3), estado, procesos, historial)
+        }
+        for _i in 0..2 { let _ = std.sync.Channel.try_recv(estado) }
+        enviar(mut a, momento(5), estado, procesos, historial)
+        std.r#test.assert_eq("el estado no se repite", std.sync.Channel.len(estado), 1u64)
+
+        std.sync.Channel.release(move estado)
+        std.sync.Channel.release(move procesos)
+        std.sync.Channel.release(move historial)
+    }
+}

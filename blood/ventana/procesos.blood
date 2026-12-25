@@ -1,0 +1,67 @@
+namespace pd_ventana
+
+const COLUMNA_PID: f32 = 64.0
+const COLUMNAS: [str; 4] = ["Nombre", "Proyecto", "CPU", "RAM"]
+
+fn procesos(mut v: ui.View<Msg>, a: App, e: pd_formato.Estado, p: Paleta) {
+    let t = a.tabla
+    let m = a.margen()
+    let lados = ui.Insets.xy(m, 0.0)
+    if !t.problema.is_empty() || t.datos.is_none() {
+        v.col("aviso", ui.Box { pad: ui.Insets { left: m, right: m, bottom: 10.0 } }) { mut v =>
+            if t.problema.is_empty() { parrafo(mut v, "trayendo", "Trayendo los procesos…", 13.0, p.secundario) } else { parrafo(mut v, "que", "⚠ ${t.problema}", 13.0, p.aviso) }
+        }
+    }
+    let .Some(d) = t.datos else { return }
+    v.row("titulos", ui.Box { pad: lados, align: .Center, h: .Fixed { pt: 30.0 } }) { mut v =>
+        titulo_de_orden(mut v, t, POR_NOMBRE, .Fill, p)
+        ancho(mut v, "a", 12.0)
+        titulo_de_orden(mut v, t, POR_PROYECTO, .Fill, p)
+        numero(mut v, "pid", "PID", COLUMNA_PID, 12.0, p.secundario)
+        titulo_de_orden(mut v, t, POR_CPU, .Fixed { pt: COLUMNA_CPU }, p)
+        titulo_de_orden(mut v, t, POR_RAM, .Fixed { pt: COLUMNA_RAM }, p)
+        ancho(mut v, "orilla", MARGEN_DERECHO)
+    }
+    let filas = renglones(d, e)
+    ordenar(mut filas, t.orden, t.al_reves)
+    v.row("zona", a.caja_zona()) { mut v =>
+        v.scroll(a.clave_lista(), a.caja_lista()) { mut v =>
+            for i in 0..filas.len() {
+                let x = filas[i]
+                v.col_ix(i, ui.Box { pad: ui.Insets.xy(AIRE, 0.0) }) { mut v =>
+                    separador(mut v, p)
+                    v.row("proceso", ui.Box { align: .Center, h: .Fixed { pt: 30.0 } }) { mut v =>
+                        corto(mut v, "nombre", x.nombre, 13.0, p.texto)
+                        ancho(mut v, "a", 12.0)
+                        corto(mut v, "proyecto", if x.proyecto.is_empty() { "sistema" } else { x.proyecto.clone() }, 13.0, p.secundario)
+                        numero(mut v, "pid", "${x.pid}", COLUMNA_PID, 13.0, p.secundario)
+                        numero(mut v, "cpu", porcentaje(x.cpu), COLUMNA_CPU, 13.0, p.texto)
+                        numero(mut v, "ram", kb(.Some(x.ram)), COLUMNA_RAM, 13.0, p.texto)
+                        ancho(mut v, "orilla", MARGEN_DERECHO)
+                    }
+                }
+            }
+            alto(mut v, "fin", 20.0)
+        }
+        desplazamiento(mut v, a, p)
+    }
+}
+
+fn titulo_de_orden(mut v: ui.View<Msg>, t: Tabla, cual: u64, w: ui.Sizing, p: Paleta) {
+    let elegida = t.orden == cual
+    let c = if elegida { p.texto } else { p.secundario }
+    let derecha = cual == POR_CPU || cual == POR_RAM
+    v.row(COLUMNAS[cual], ui.Box { w, justify: if derecha { .End } else { .Start } }) { mut v =>
+        let st = pulsable(mut v, "titulo", p, ui.Insets { top: 5.0, bottom: 6.0 }, 4.0)
+        v.row("titulo", ui.Box { w: .Hug, align: .Center, style: st }) { mut v =>
+            v.on_click(.Ordenar { por: cual })
+            v.describe(0, "Ordenar por ${COLUMNAS[cual]}")
+            texto(mut v, "nombre", COLUMNAS[cual], 12.0, c)
+            if elegida {
+                ancho(mut v, "a", 2.0)
+                // La flecha hacia abajo es el orden de entrada de cada columna.
+                flecha(mut v, "flecha", if t.al_reves { .Arriba } else { .Abajo }, c)
+            }
+        }
+    }
+}

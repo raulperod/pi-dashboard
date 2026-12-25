@@ -1,0 +1,71 @@
+{
+  "descripcion": "systemd marcó el servicio como fallido.",
+  "base": "normal",
+  "comun": {
+    "archivos": {
+      "/run/pi-dashboard/inventario.json": {
+        "servicios": [
+          {
+            "id": "docker.service",
+            "tipo": "notify",
+            "activo": "active",
+            "sub": "running",
+            "habilitado": "enabled",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/docker.service"
+          },
+          {
+            "id": "media-player-https.service",
+            "tipo": "simple",
+            "activo": "failed",
+            "sub": "failed",
+            "habilitado": "enabled",
+            "resultado": "exit-code",
+            "cgroup": ""
+          },
+          {
+            "id": "media-player.service",
+            "tipo": "simple",
+            "activo": "active",
+            "sub": "running",
+            "habilitado": "enabled",
+            "resultado": "success",
+            "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/media-player.service"
+          }
+        ]
+      }
+    }
+  },
+  "esperado": {
+    "proyectos": [
+      {
+        "id": "media-player",
+        "estado": "falla",
+        "cpu_pct": 0,
+        "ram_kb": 6144,
+        "partes": [
+          {
+            "nombre": "media-player-https.service",
+            "tipo": "usuario",
+            "estado": "falla",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "media-player.service",
+            "tipo": "usuario",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 6144
+          }
+        ]
+      },
+      {
+        "id": "revistas-hd"
+      },
+      {
+        "id": "sitio-pruebas"
+      }
+    ]
+  }
+}

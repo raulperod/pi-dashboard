@@ -1,0 +1,63 @@
+{
+  "descripcion": "El respaldo terminó y su cgroup ya no existe, aunque systemctl todavía conteste que corre. Su consumo es 0, no null.",
+  "base": "normal",
+  "comun": {
+    "systemctl": {
+      "revistas-hd-respaldo.service": "Type=oneshot\nResult=success\nControlGroup=/system.slice/revistas-hd-respaldo.service\nId=revistas-hd-respaldo.service\nLoadState=loaded\nActiveState=activating\nSubState=start\nFragmentPath=/etc/systemd/system/revistas-hd-respaldo.service\nUnitFileState=static\n"
+    }
+  },
+  "antes": {
+    "archivos": {
+      "/sys/fs/cgroup/system.slice/revistas-hd-respaldo.service/memory.current": "32505856\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-respaldo.service/memory.stat": "anon 31387648\nfile 0\nkernel 4096\nsock 65536\ninactive_file 0\nactive_file 0\nslab_reclaimable 0\nslab_unreclaimable 4096\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-respaldo.service/memory.max": "max\n",
+      "/sys/fs/cgroup/system.slice/revistas-hd-respaldo.service/cpu.stat": "usage_usec 40000\nuser_usec 30000\nsystem_usec 10000\n"
+    }
+  },
+  "esperado": {
+    "proyectos": [
+      {
+        "id": "media-player"
+      },
+      {
+        "id": "revistas-hd",
+        "estado": "activo",
+        "cpu_pct": 0.2,
+        "ram_kb": 204800,
+        "partes": [
+          {
+            "nombre": "revistas-hd-respaldo.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          },
+          {
+            "nombre": "revistas-hd-tunel.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0,
+            "ram_kb": 10240
+          },
+          {
+            "nombre": "revistas-hd-v2.service",
+            "tipo": "systemd",
+            "estado": "activo",
+            "cpu_pct": 0.2,
+            "ram_kb": 194560
+          },
+          {
+            "nombre": "revistas-hd.service",
+            "tipo": "systemd",
+            "estado": "apagado",
+            "cpu_pct": 0,
+            "ram_kb": 0
+          }
+        ]
+      },
+      {
+        "id": "sitio-pruebas"
+      }
+    ]
+  }
+}

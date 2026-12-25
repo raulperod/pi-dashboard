@@ -1,0 +1,41 @@
+namespace pd_ventana
+
+fn ajustes(mut v: ui.View<Msg>, a: App, p: Paleta) {
+    v.col("ajustes", ui.Box { max_w: 520.0 + 2.0 * a.margen(), pad: ui.Insets { left: a.margen(), right: a.margen(), top: 6.0 } }) { mut v =>
+        texto(mut v, "t1", "Dirección de la Pi", 13.0, p.texto, true)
+        alto(mut v, "e1", 8.0)
+        v.row("direccion", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            let id = v.scope_id().child("campo")
+            // Vacío muestra su nombre, que no debe parecer algo escrito.
+            let st = v.style(ui.Style {
+                color: .Some(if a.escrito.is_empty() { p.sistema } else { p.texto }), font: letra(13.0, false), pad: ui.Insets.xy(10.0, 5.0), border: .Some(p.linea), border_w: 1.0, radius: 6.0, focus_for: id
+            })
+            v.field("campo", "Dirección de la Pi", a.escrito, ui.FieldSpec { h: .Fixed { pt: 32.0 }, style: st }, { move t => .Escribir { texto: move t } })
+            v.on_key(.Enter, ui.Mods {}, .Guardar)
+            boton(mut v, "guardar", "Guardar", false, p, .Guardar)
+        }
+        problema(mut v, "p1", a.error_direccion, p)
+        alto(mut v, "e2", 8.0)
+        parrafo(mut v, "ayuda", "Es la que mostró el instalador en la Pi. Por ejemplo, 100.64.0.1:$PUERTO", 13.0, p.secundario)
+        alto(mut v, "e3", 28.0)
+        texto(mut v, "t2", "Tema", 13.0, p.texto, true)
+        alto(mut v, "e4", 8.0)
+        v.row("temas", ui.Box { gap: 8.0 }) { mut v =>
+            for i in 0..TEMAS.len() { boton(mut v, TEMAS[i].0, TEMAS[i].1, a.config.tema == TEMAS[i].0, p, .Tema { cual: i }) }
+        }
+        problema(mut v, "p2", a.error_config, p)
+        alto(mut v, "e5", 28.0)
+        parrafo(mut v, "agente", a.quien_contesta(), 13.0, p.secundario)
+    }
+}
+
+fn problema(mut v: ui.View<Msg>, key: str, que: str, p: Paleta) {
+    if que.is_empty() { return }
+    v.col(key, ui.Box { pad: ui.Insets { top: 8.0 } }) { mut v => parrafo(mut v, "que", "⚠ $que", 13.0, p.aviso) }
+}
+
+fn App.quien_contesta(a: App) -> str {
+    let .Some(e) = a.modelo.datos else { return "Todavía no se conecta con el agente" }
+    let donde = if e.equipo.nombre is .Some(n) { " y corre en $n" } else { "" }
+    "El agente es la versión ${e.agente.version} (${e.agente.lenguaje})$donde"
+}

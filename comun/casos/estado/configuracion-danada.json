@@ -1,0 +1,24 @@
+{
+  "descripcion": "Alguien dejó la configuración a medio escribir. Siguen los nombres de la última que se leyó bien.",
+  "base": "normal",
+  "despues": {
+    "archivos": {
+      "/etc/pi-dashboard/proyectos.json": "{\"nombres\":{\"revistas-hd\":\n"
+    }
+  },
+  "esperado": {
+    "proyectos": [
+      {
+        "id": "media-player"
+      },
+      {
+        "id": "revistas-hd",
+        "nombre": "revistas"
+      },
+      {
+        "id": "sitio-pruebas",
+        "nombre": "sitio-apps"
+      }
+    ]
+  }
+}
